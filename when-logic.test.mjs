@@ -6,9 +6,14 @@ import { dirname, join, resolve } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const L = await import(pathToFileURL(resolve(process.env.LOGIC || join(here, 'when-logic.js'))).href);
-// The suite also runs from the published copy, where facts.json sits in test/ beside it.
-const factsPath = [join(here, '..', 'test', 'facts.json'), join(here, 'test', 'facts.json')].find(existsSync);
+// The suite also runs from the published copy, where facts.json sits in test/ beside it; that
+// one first, because a worktree's .publish is a symlink into the main checkout, whose ../test is
+// the main checkout's facts, not the ones staged with this copy (2026-12-01).
+const factsPath = [join(here, 'test', 'facts.json'), join(here, '..', 'test', 'facts.json')].find(existsSync);
 const F = JSON.parse(readFileSync(factsPath, 'utf8'));
+// The page's own offsets, as app.js loads them: node's Intl lags tzdata too (2026c here on 2026-12-01).
+const RULES = JSON.parse(readFileSync(join(here, 'data', 'tz.json'), 'utf8'));
+L.useRules(RULES);
 
 let pass = 0, fail = 0;
 const eq = (name, got, want) => {
@@ -57,7 +62,23 @@ eq('best: a sleeper set that recurs after a gap is a new stretch', L.best(mk([['
   { kind: 'fewest', runs: [[0, 0], [2, 2]], asleep: 1, who: [[0], [0]] });
 
 // ---- day starts and lengths ----------------------------------------------------------
-eq('Havana 14 Mar 2027 starts at 1 am', L.wall('America/Havana', L.dayStart('America/Havana', '2027-03-14')).min, 60);
+eq('Havana 12 Mar 2028 starts at 1 am', L.wall('America/Havana', L.dayStart('America/Havana', '2028-03-12')).min, 60);
+
+// ---- the tz table outranks Intl inside its window, and only there ---------------------
+// A made-up rule no Intl can share, so this holds whatever tzdata node ships.
+L.useRules({ from: Date.UTC(2026, 0, 1), to: Date.UTC(2027, 0, 1), zones: { 'Etc/UTC': [[Date.UTC(2026, 0, 1), 0], [Date.UTC(2026, 5, 1, 0, 30), 90]] } });
+eq('table: the offset before its change', L.offsetMin('Etc/UTC', Date.UTC(2026, 5, 1, 0, 29)), 0);
+eq('table: the offset from its change', L.offsetMin('Etc/UTC', Date.UTC(2026, 5, 1, 0, 30)), 90);
+eq('table: the wall clock follows it', L.wall('Etc/UTC', Date.UTC(2026, 5, 1, 23, 0)), { ymd: '2026-06-02', min: 30, wd: 2 });
+eq('table: past its window, Intl', L.offsetMin('Etc/UTC', Date.UTC(2027, 0, 1)), 0);
+eq('table: before its window, Intl', L.wall('Etc/UTC', Date.UTC(2025, 11, 31, 23, 0)), { ymd: '2025-12-31', min: 23 * 60, wd: 3 });
+eq('table: a zone it lacks, Intl', L.offsetMin('Asia/Kathmandu', Date.UTC(2026, 6, 1)), 345);
+L.useRules(null);
+eq('no table: Intl', L.offsetMin('Etc/UTC', Date.UTC(2026, 6, 1)), 0);
+L.useRules(RULES);
+// Before the built window the page reads Intl, west of UTC as well as east.
+eq('before the built table: New York, July 2020, from Intl', L.offsetMin('America/New_York', Date.UTC(2020, 6, 1)), -240);
+eq('the built table names its tzdata', /^20\d\d[a-z]$/.test(RULES.tzdata), true);
 eq('Palo Alto 1 Nov 2026 has 25 hours', L.dayRows('America/Los_Angeles', '2026-11-01').length, 25);
 eq('Palo Alto 14 Mar 2027 has 23 hours', L.dayRows('America/Los_Angeles', '2027-03-14').length, 23);
 eq('Kathmandu 2026-10-30 starts at 18:15 UTC', new Date(L.dayStart('Asia/Kathmandu', '2026-10-30')).toISOString(), '2026-10-29T18:15:00.000Z');
@@ -89,6 +110,7 @@ eq('dayMark', [L.dayMark({ ymd: 'a', wd: 3 }, { ymd: 'a' }), L.dayMark({ ymd: 'b
 
 // ---- places and the URL --------------------------------------------------------------
 const doc = JSON.parse(readFileSync(join(here, 'data', 'places.json'), 'utf8'));
+eq('the built table covers every zone a town can have', doc.zones.filter((z) => !RULES.zones[z]), []);
 eq('"palo alto" finds California', L.placeLabel(L.matchPlaces(doc.places, 'palo alto')[0]), 'Palo Alto, California, United States');
 eq('"tromso" finds Tromsø', L.short(L.placeLabel(L.matchPlaces(doc.places, 'tromso')[0])), 'Tromsø');
 eq('"london, can" finds Ontario', L.placeLabel(L.matchPlaces(doc.places, 'london, can')[0]), 'London, Ontario, Canada');

@@ -89,22 +89,25 @@ function drawBest(g, b) {
   const kids = [el('p', { class: 'head' }, head), ...holidayLines(g)];
   // A day with no shared working hour (a weekend, a holiday, or towns too far apart): say which
   // day has one, a tap away, or that none comes, so nobody pages through days that never will.
+  // It goes after the stretch lists: above them it split the headline from the hours it names,
+  // and "the hours above" pointed at hours drawn below it.
+  const after = [];
   if (n > 1 && b.kind !== 'work') {
     const nw = L.nextWork(state.towns, state.ymd, L.AHEAD, state.work, state.awake);
     const weeks = L.AHEAD === 14 ? 'two weeks' : `${L.AHEAD} days`;
     // Never "try longer hours" blind: name the narrowest hours that work, or say none do.
     const ww = nw ? null : L.widerWork(state.towns, state.ymd, state.work, L.AHEAD, state.awake);
-    if (!nw && !ww) kids.push(el('p', { class: 'next' }, `No day in the next ${weeks} has an hour when everyone is at work, even from ${L.time(L.WORK_STARTS[0])} to ${L.time(L.WORK_ENDS.at(-1))}, the longest working hours offered: the hours above are the best these towns get.`));
+    if (!nw && !ww) after.push(el('p', { class: 'next' }, `No day in the next ${weeks} has an hour when everyone is at work, even from ${L.time(L.WORK_STARTS[0])} to ${L.time(L.WORK_ENDS.at(-1))}, the longest working hours offered: the hours above are the best these towns get.`));
     else if (!nw) {
       const r = [...ww.b.runs].sort((x, y) => len(y) - len(x) || x[0] - y[0])[0];
       const go = el('button', { type: 'button', id: 'goWider' }, `Use ${hours(ww.work)}${ww.ymd === state.ymd ? '' : `, ${L.dateWords(ww.ymd)}`}`);
       go.addEventListener('click', () => { state.work = ww.work; state.ymd = ww.ymd; draw(); });
-      kids.push(el('p', { class: 'next' }, `No day in the next ${weeks} has an hour when everyone is at work ${hours(state.work)}. From ${hours(ww.work)}, ${ww.ymd === state.ymd ? 'this day' : L.dateWords(ww.ymd)} has ${hrs(r)}: ${span(ww.g, r, 0)} in ${home}. `, go));
+      after.push(el('p', { class: 'next' }, `No day in the next ${weeks} has an hour when everyone is at work ${hours(state.work)}. From ${hours(ww.work)}, ${ww.ymd === state.ymd ? 'this day' : L.dateWords(ww.ymd)} has ${hrs(r)}: ${span(ww.g, r, 0)} in ${home}. `, go));
     } else {
       const r = [...nw.b.runs].sort((x, y) => len(y) - len(x) || x[0] - y[0])[0];
       const go = el('button', { type: 'button', id: 'goNext' }, `Show ${L.dateWords(nw.ymd)}`);
       go.addEventListener('click', () => { state.ymd = nw.ymd; draw(); });
-      kids.push(el('p', { class: 'next' }, `The next day everyone is at work is ${L.dateWords(nw.ymd)}: ${hrs(r)}, ${span(nw.g, r, 0)} in ${home}. `, go));
+      after.push(el('p', { class: 'next' }, `The next day everyone is at work is ${L.dateWords(nw.ymd)}: ${hrs(r)}, ${span(nw.g, r, 0)} in ${home}. `, go));
     }
   }
   if (state.missing.length) kids.push(el('p', { class: 'note missing' }, `The link named ${state.missing.map((l) => `"${l}"`).join(' and ')}, but no town by ${state.missing.length > 1 ? 'those names' : 'that name'} was found, so ${state.missing.length > 1 ? 'they are' : 'it is'} left out. Add ${state.missing.length > 1 ? 'them' : 'it'} below.`));
@@ -115,7 +118,7 @@ function drawBest(g, b) {
     });
     if (b.runs.length > 3) kids.push(el('p', { class: 'note' }, `And ${b.runs.length - 3} shorter stretch${b.runs.length - 3 > 1 ? 'es' : ''}, marked in the table.`));
   }
-  box.replaceChildren(...kids);
+  box.replaceChildren(...kids, ...after);
 }
 
 // ---- the table ------------------------------------------------------------------------
@@ -320,10 +323,13 @@ function swapIn(rest, redraw) {
 async function main() {
   const want = L.decodeState(location.search);
   const hol = getJSON('data/holidays.json').catch(() => null);
+  // The site's own tz offsets (see when-logic.js useRules); without them, the browser's Intl.
+  const rules = getJSON('data/tz.json').catch(() => null);
   let doc, rest;
   try { [doc, rest] = await loadPlaces(want.towns); } catch (e) { $('best').firstChild.textContent = `Could not load the list of towns (${e.message}). Reload to try again.`; return; }
   PLACES = doc.places; ZONES = doc.zones; WEEKEND = doc.weekend;
   HOLIDAYS = await hol;
+  L.useRules(await rules);
   const find = (label) => { const p = L.resolveLabel(PLACES, label); return p ? L.toTown(p, ZONES, WEEKEND, HOLIDAYS) : null; };
   let towns = want.towns.map(find);
   state.missing = want.towns.filter((l, i) => l && l.trim() && !towns[i]);

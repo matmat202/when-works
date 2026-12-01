@@ -1,6 +1,7 @@
 // When Works? — the logic, with no DOM, so node can test it (site/when-logic.test.mjs).
-// Every time-zone answer comes from the browser's own Intl rules; test/facts.py computes the
-// same days with Python's zoneinfo, a different implementation of the same IANA database.
+// Every time-zone answer comes from data/tz.json (build.py, from zoneinfo) inside its window and
+// from the browser's own Intl rules outside it; test/facts.py computes the same days with
+// Python's zoneinfo directly, and the suite runs on node's Intl both with the table and without.
 
 // ---- the hours of a day --------------------------------------------------------------
 
@@ -30,8 +31,27 @@ function fmt(tz) {
 }
 const WD = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
+// The site's own offsets (data/tz.json, built from zoneinfo): each zone's [[ms, offset min], ...]
+// over a fixed window. Inside it they outrank Intl, because browsers ship tz updates late: on
+// 2026-12-01 Chromium's 2026d put Havana and Winnipeg an hour behind their real clocks.
+let RULES = null;
+export function useRules(r) { RULES = r || null; }
+// The offset a zone's rules give at an instant, or null outside the window or for an unknown zone.
+function ruled(tz, ms) {
+  const z = RULES && ms >= RULES.from && ms < RULES.to && RULES.zones[tz];
+  if (!z) return null;
+  let lo = 0, hi = z.length - 1;  // the last change at or before ms
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (z[mid][0] <= ms) lo = mid; else hi = mid - 1; }
+  return z[lo][1];
+}
+
 // The wall clock in a zone at an instant: { ymd: "2026-10-27", min: minutes since local midnight, wd: 0..6 }.
 export function wall(tz, ms) {
+  const o = ruled(tz, ms);
+  if (o !== null) {
+    const d = new Date(ms + o * MIN);
+    return { ymd: d.toISOString().slice(0, 10), min: d.getUTCHours() * 60 + d.getUTCMinutes(), wd: d.getUTCDay() };
+  }
   const p = {};
   for (const { type, value } of fmt(tz).formatToParts(new Date(ms))) p[type] = value;
   return { ymd: `${p.year}-${p.month}-${p.day}`, min: Number(p.hour) * 60 + Number(p.minute), wd: WD[p.weekday] };
@@ -49,6 +69,8 @@ function offFmt(tz) {
   return offCache.get(tz);
 }
 export function offsetMin(tz, ms) {
+  const o = ruled(tz, ms);
+  if (o !== null) return o;
   const part = offFmt(tz).formatToParts(new Date(ms))
     .find((p) => p.type === 'timeZoneName').value;
   const m = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(part);
