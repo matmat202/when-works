@@ -92,6 +92,18 @@ function drawBest(g, b) {
   // It goes after the stretch lists: above them it split the headline from the hours it names,
   // and "the hours above" pointed at hours drawn below it.
   const after = [];
+  // A thin day: say what a slightly longer waking day buys, on this day, a tap away. The picker
+  // is near the top and nothing else says that waking at 6 or staying up to midnight helps.
+  const wa = n > 1 ? L.widerAwake(state.towns, state.ymd, state.work, state.awake) : null;
+  if (wa) {
+    const [s, e] = wa.awake, r = [...wa.b.runs].sort((x, y) => len(y) - len(x) || x[0] - y[0])[0];
+    const up = s === state.awake[0] ? `Staying up until ${L.time(e)} instead of ${L.time(state.awake[1])}`
+      : e === state.awake[1] ? `Up from ${L.time(s)} instead of ${L.time(state.awake[0])}` : `Awake from ${L.time(s)} to ${L.time(e)}`;
+    const gets = wa.b.kind === 'work' ? `everyone is at work for ${hrs(r)}` : wa.b.kind === 'awake' ? `everyone is awake for ${hrs(r)}` : `only ${wa.b.asleep} of ${n} ${wa.b.asleep > 1 ? 'are' : 'is'} asleep`;
+    const go = el('button', { type: 'button', id: 'goAwake' }, `Use ${L.time(s)} to ${L.time(e)}`);
+    go.addEventListener('click', () => { state.awake = wa.awake; draw(); });
+    after.push(el('p', { class: 'longer' }, `${up}, ${gets}: ${span(wa.g, r, 0)} in ${home}. `, go));
+  }
   if (n > 1 && b.kind !== 'work') {
     const nw = L.nextWork(state.towns, state.ymd, L.AHEAD, state.work, state.awake);
     const weeks = L.AHEAD === 14 ? 'two weeks' : `${L.AHEAD} days`;

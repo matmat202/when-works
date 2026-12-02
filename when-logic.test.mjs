@@ -415,5 +415,47 @@ eq('Shanghai works Saturday 10 Oct 2026', L.classify({ ymd: '2026-10-10', min: 6
   eq('awake: url hours the picker does not offer are dropped', ['4-23', '7-25', '24-7', '7', 'x-y', '9-21'].map((a) => L.decodeState(`?a=${a}`).awake), [null, null, null, null, null, [540, 1260]]);
 }
 
+// ---- a thin day: the narrowest longer waking day that does better (widerAwake) -----------
+{
+  const MTY = town('Monterrey, Nuevo León, Mexico'), MEX = town('Mexico City, Mexico'), MAD = town('Madrid, Spain');
+  const wa = (ts, d, a) => { const r = L.widerAwake(ts, d, L.WORK, a); return r && [r.awake.map((m) => m / 60), r.b.kind, r.b.runs, r.b.asleep]; };
+  const MLT = [MTY, LDN, TYO];
+  // Monterrey -6, London 0, Tokyo +9 on Mon 23 Nov. At 7 to 11 all three are up at Monterrey 7 am
+  // (London 1 pm, Tokyo 10 pm) and 4 pm (10 pm, 7 am), one hour each. Up to midnight adds
+  // Monterrey 8 am (Tokyo 11 pm) and 5 pm (London 11 pm); up from 6 adds 6 am and 3 pm instead:
+  // two hours either way, one hour added either way, and the tie goes to the later bedtime.
+  eq('longer day: Monterrey/London/Tokyo -> up to midnight, 2 hours', wa(MLT, '2026-11-23'), [[7, 24], 'awake', [[7, 8], [16, 17]], 0]);
+  // Monterrey 8 am: up, London 2 pm at work, Tokyo 11 pm up (asleep at 7 to 11).
+  eq('longer day: the returned grid is at those hours', L.widerAwake(MLT, '2026-11-23').g[8].cells.map((c) => c.cls), ['awake', 'work', 'awake']);
+  // From 6 to midnight they share three hours: more than THIN, so no nudge.
+  eq('longer day: three hours is not thin', wa(MLT, '2026-11-23', [360, 1440]), null);
+  eq('longer day: thin is two hours', L.THIN, 2);
+  // From 6 to 11 they share two (6-7 am, 3-4 pm): thin, and midnight makes it three.
+  eq('longer day: two hours is still thin', wa(MLT, '2026-11-23', [360, 1380])?.[0], [6, 24]);
+  // From 8 to 10 Tokyo or London is always asleep. 7 to 10 leaves Tokyo's 10 pm asleep; 8 to 11
+  // only makes a longer stretch with one still asleep, which is no gain; 7 to 11 and 8 to
+  // midnight both wake everyone for an hour, two hours added each: the later bedtime.
+  eq('longer day: from nobody all awake, the narrowest that wakes them', wa(MLT, '2026-11-23', [480, 1320]), [[8, 24], 'awake', [[8, 8], [17, 17]], 0]);
+  // Palo Alto / Mexico City / Madrid / Tokyo: at 7 to 11 one of four is always asleep; up to
+  // midnight, Palo Alto 2 pm is Mexico City 4 pm, Madrid 11 pm, Tokyo 7 am.
+  eq('longer day: four towns, one asleep -> everyone at Palo Alto 2 pm', wa([PA, MEX, MAD, TYO], '2026-11-12'), [[7, 24], 'awake', [[14, 14]], 0]);
+  eq('longer day: the widest hours offered -> null', wa(MLT, '2026-11-23', [300, 1440]), null);
+  eq('longer day: a day with shared work -> null', L.widerAwake([PA, LDN], '2026-11-18', [480, 1080]), null);
+  // New Delhi home, Monterrey 11 h 30 min behind, 7 am to 9 pm: Delhi 7 and 8 am are Monterrey
+  // 7:30 and 8:30 pm, Delhi 9 am its 9:30 pm, past bedtime. To 10 pm adds that hour: 7 - 10 am.
+  // 9 am to midnight also adds one hour net, but it is a later day, not a longer one.
+  const DEL = town('New Delhi, Delhi, India'), NY = town('New York City, New York, United States');
+  eq('longer day: contains the hours chosen, never shifts them', L.widerAwake([DEL, MTY], '2026-11-18', L.WORK, [420, 1260]) && wa([DEL, MTY], '2026-11-18', [420, 1260]), [[7, 22], 'awake', [[7, 9], [19, 21]], 0]);
+  // Five towns, 9 am to 9 pm: two always asleep. Up to 11 pm, Palo Alto 9 am is New Delhi
+  // 10:30 pm, so only Tokyo (2 am) sleeps: fewer asleep is better, for two hours added (waking
+  // everyone takes 6 am to midnight, five).
+  eq('longer day: fewer asleep counts', wa([PA, DEL, LDN, TYO, NY], '2026-11-18', [540, 1260]), [[9, 23], 'fewest', [[9, 9]], 1]);
+  // Palo Alto 8 am is London 4 pm: a shared working hour at 7 to 5, even waking at 8. Waking at 7
+  // would add Palo Alto's 7 am, but a day with shared work is not thin: no nudge.
+  eq('longer day: a working day is never nudged, even when waking hides work', L.widerAwake([PA, LDN], '2026-11-18', [420, 1020], [480, 1320]), null);
+  // Palo Alto/London on a Saturday: awake together 7 am - 3 pm, eight hours, nothing to add.
+  eq('longer day: a full day together -> null', wa([PA, LDN], '2026-11-21'), null);
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -258,6 +258,30 @@ export function widerWork(towns, ymd, work = WORK, days = AHEAD, awake = AWAKE) 
   return out;
 }
 
+// For a day with no shared working hour, the waking hours are the answer, and the ones people
+// stretch (up at 6 for a call, up until midnight): the picker's narrowest waking hours that
+// contain `awake` and do better on this same day: { awake, g, b }, or null when none does.
+// Better = a higher kind (work > awake > fewest), else fewer asleep, else a longer longest
+// stretch (where everyone is awake: a longer stretch with someone still asleep is no gain). Narrowest = fewest hours added; on a tie, the better result, then the later bedtime.
+// Only for a thin day (no hour everyone is awake, or at most THIN of them): past that a longer
+// day is a nudge nobody needs, and the stretch already shown is enough.
+export const THIN = 2;
+export function widerAwake(towns, ymd, work = WORK, awake = AWAKE) {
+  const rank = (b) => [{ work: 2, awake: 1, fewest: 0 }[b.kind], -b.asleep, b.kind === 'fewest' ? 0 : Math.max(...b.runs.map(([i, j]) => j - i + 1))];
+  const cmp = (x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+  const now = rank(best(grid(towns, ymd, work, awake)));
+  if (now[0] === 2 || (now[0] === 1 && now[2] > THIN)) return null;
+  let pick = null;
+  for (const s of AWAKE_STARTS) for (const e of AWAKE_ENDS) {
+    if (s > awake[0] || e < awake[1]) continue;  // the hours chosen are never better than themselves
+    const g = grid(towns, ymd, work, [s, e]), b = best(g), r = rank(b);
+    if (cmp(r, now) <= 0) continue;
+    const added = awake[0] - s + e - awake[1];
+    if (!pick || added < pick.added || (added === pick.added && (cmp(r, pick.r) > 0 || (cmp(r, pick.r) === 0 && e > pick.awake[1])))) pick = { awake: [s, e], g, b, r, added };
+  }
+  return pick && { awake: pick.awake, g: pick.g, b: pick.b };
+}
+
 // ---- clock changes -------------------------------------------------------------------
 
 // Every instant in [from, to) where a zone's offset changes: [{ ms, before, after }].
