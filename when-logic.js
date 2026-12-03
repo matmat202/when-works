@@ -470,6 +470,16 @@ export function slotLines(towns, ms, mins) {
   });
 }
 
+// What one row of the grid is, for the "Starts" picker: "all at work", "all awake", or who is
+// asleep ("London asleep", "London and New Delhi asleep", "3 of 4 asleep"), so a 24-item
+// list says which hours are good without the grid beside it. labels: the towns' short names.
+export function rowNote(cells, labels) {
+  if (cells.every((c) => c.cls === 'work')) return 'all at work';
+  const zz = cells.flatMap((c, k) => (c.cls === 'sleep' ? [labels[k]] : []));
+  if (!zz.length) return 'all awake';
+  return zz.length > 2 ? `${zz.length} of ${cells.length} asleep` : `${andList(zz)} asleep`;
+}
+
 export const slotTitle = (towns) => `Call: ${towns.map((t) => short(t.label)).join(' / ')}`;
 
 // 1793116800000 -> "20261028T160000Z".

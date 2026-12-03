@@ -164,6 +164,14 @@ const long = 'DESCRIPTION:' + 'Tromsø, '.repeat(20);
 const folded = L.icsFold(long);
 eq('icsFold: no line over 75 octets', folded.split('\r\n').map((l) => new TextEncoder().encode(l).length <= 75), folded.split('\r\n').map(() => true));
 eq('icsFold: unfolds to the same line', folded.replace(/\r\n /g, ''), long);
+{
+  const c = (...cls) => cls.map((x) => ({ cls: x })), lab = ['Palo Alto', 'London', 'New Delhi', 'Tokyo'];
+  eq('rowNote: everyone at work', L.rowNote(c('work', 'work', 'work'), lab), 'all at work');
+  eq('rowNote: one at work, none asleep', L.rowNote(c('awake', 'work', 'awake'), lab), 'all awake');
+  eq('rowNote: one asleep is named', L.rowNote(c('work', 'awake', 'sleep'), lab), 'New Delhi asleep');
+  eq('rowNote: two asleep are named, in town order', L.rowNote(c('sleep', 'work', 'sleep'), lab), 'Palo Alto and New Delhi asleep');
+  eq('rowNote: three asleep are counted', L.rowNote(c('sleep', 'sleep', 'work', 'sleep'), lab), '3 of 4 asleep');
+}
 eq('icsFold: a short line is left alone', L.icsFold('VERSION:2.0'), 'VERSION:2.0');
 // Read the file back the way a calendar does: split on CRLF, unfold, take NAME:VALUE, unescape TEXT.
 const cal = L.ics({ title: 'Call: Palo Alto / London', ms: at, mins: 60, details: 'Palo Alto: 7 am – 8 am, Tue 27 Oct\nLondon: 2 pm – 3 pm; then dinner', url: 'https://x.test/?t=a', stampMs: Date.UTC(2026, 9, 27, 10) });

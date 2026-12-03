@@ -177,10 +177,10 @@ function drawSlot(g) {
   const box = $('slot');
   box.hidden = state.towns.length < 2;
   if (box.hidden) return;
-  const start = $('slotStart'), len = $('slotLen'), home = state.towns[0];
+  const start = $('slotStart'), len = $('slotLen'), home = state.towns[0], labels = state.towns.map((t) => L.short(t.label));
   start.replaceChildren(...g.map((r) => {
     const w = r.cells[0];
-    return el('option', { value: r.ms }, `${L.time(w.min)} in ${L.short(home.label)}`);
+    return el('option', { value: r.ms }, `${L.time(w.min)} in ${L.short(home.label)} · ${L.rowNote(r.cells, labels)}`);
   }));
   start.value = String(state.pick);
   len.replaceChildren(...L.LENGTHS.map((m) => el('option', { value: m }, m < 60 ? `${m} min` : L.hm(m))));
