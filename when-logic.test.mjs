@@ -465,5 +465,82 @@ eq('Shanghai works Saturday 10 Oct 2026', L.classify({ ymd: '2026-10-10', min: 6
   eq('longer day: a full day together -> null', wa([PA, LDN], '2026-11-21'), null);
 }
 
+// ---- the Intl fallback, which installing the table hides -------------------------------
+// This suite installs the page's own offset table (L.useRules(RULES) at the top), exactly as
+// app.js does -- and inside its window every wall clock comes from the table, so wall()'s OTHER
+// half, the Intl formatToParts branch, was reached by almost nothing. Six mutants of the WD
+// weekday map and one of its minute arithmetic survived the whole suite while the equivalence
+// sweep proved all seven change behaviour (bin/mutwatch, 2026-12-03). The fallback is not dead
+// code: it is what the page shows for any date outside the built window, so it is tested here
+// at a date before it. Expectations from Python zoneinfo, which test/facts.py also uses.
+{
+  const before2025 = (tz, d) => L.wall(tz, Date.UTC(2020, 5, 1 + d, 18, 20));
+  // Seven consecutive days, so every weekday name in WD is looked up at least once: a mutant
+  // of any single entry moves exactly one of these. Kathmandu is +05:45, so the minutes are
+  // not zero and `hour * 60 + minute` cannot be mistaken for `hour * 60 - minute`.
+  eq('before the table: Kathmandu reads Intl, every weekday',
+    [0, 1, 2, 3, 4, 5, 6].map((d) => Object.values(before2025('Asia/Kathmandu', d))),
+    [['2020-06-02', 5, 2], ['2020-06-03', 5, 3], ['2020-06-04', 5, 4], ['2020-06-05', 5, 5],
+     ['2020-06-06', 5, 6], ['2020-06-07', 5, 0], ['2020-06-08', 5, 1]]);
+  // Lord Howe is +10:30 and New York -04:00 in June: a minute term the wrong way round, or the
+  // wrong sign on the offset, shows in one of the two.
+  eq('before the table: Lord Howe and New York read Intl',
+    [Object.values(before2025('Australia/Lord_Howe', 0)), Object.values(before2025('America/New_York', 0))],
+    [['2020-06-02', 290, 2], ['2020-06-01', 860, 1]]);
+  // 23:20 UTC on a Sunday is Monday in Kathmandu: the weekday comes from the LOCAL day, so a
+  // WD entry that is off by one shows here even where the date does not.
+  eq('before the table: the weekday is the local one', Object.values(L.wall('Asia/Kathmandu', Date.UTC(2020, 5, 7, 23, 20))), ['2020-06-08', 305, 1]);
+  // And with no table at all -- the state app.js is in until data/tz.json has loaded.
+  L.useRules(null);
+  eq('no table at all: the same Intl answer', Object.values(L.wall('Asia/Kathmandu', Date.UTC(2026, 5, 1, 18, 20))), ['2026-06-02', 5, 2]);
+  L.useRules(RULES);
+}
+
+// ---- widerWork's shortcut tests the WIDEST hours the picker offers ----------------------
+// "Wider hours only add working hours, so if the widest meets nowhere, nothing narrower does"
+// is a refusal shortcut, and it has to probe the actual widest: WORK_STARTS[0] to the last of
+// WORK_ENDS, 7 am to 9 pm. A mutant probing 8 am, or 8 pm, refuses every trio that meets only
+// at an extreme hour -- and Palo Alto / Shanghai / Dubai is such a trio (the equivalence sweep
+// found it; both mutants turned this answer into null).
+{
+  const DXB = town('Dubai, United Arab Emirates');
+  const r = L.widerWork([PA, SHA, DXB], '2026-03-08');
+  eq('wider: a trio that meets only at the widest hours offered', r && [r.work, r.ymd], [[420, 1260], '2026-03-09']);
+  // One hour in the whole look-ahead, and it needs BOTH ends of the picker: Palo Alto 8 pm (so
+  // an 8 pm finish excludes it), Shanghai 11 am, Dubai 7 am (so an 8 am start excludes it).
+  eq('wider: one shared hour, at both extremes of the picker', r && r.b.runs, [[20, 20]]);
+  eq('wider: and that hour is PA 8 pm / Shanghai 11 am / Dubai 7 am',
+    r && r.g[20].cells.map((c) => `${L.time(c.min)} ${c.cls}`), ['8 pm work', '11 am work', '7 am work']);
+  eq('wider: at 8 am to 9 pm the trio never meets', L.nextWork([PA, SHA, DXB], '2026-03-08', L.AHEAD, [480, 1260]), null);
+  eq('wider: nor at 7 am to 8 pm', L.nextWork([PA, SHA, DXB], '2026-03-08', L.AHEAD, [420, 1200]), null);
+}
+
+// ---- four the suite let through while the sweep proved they move -----------------------
+// Each of these survived the suite and read `same` only because the equivalence sweep never
+// ran the line; once the sweep reached them (2026-12-03) it reported DIFFERS for all four, so
+// they were real gaps rather than equivalent mutants. One check each, at the exact edge.
+{
+  // 1. The table's window is inclusive at its start: at exactly `from` the table answers, not Intl.
+  const F0 = Date.UTC(2026, 0, 1), T0 = Date.UTC(2027, 0, 1);
+  L.useRules({ from: F0, to: T0, zones: { 'Etc/UTC': [[F0, 23]] } });
+  eq('table: the first instant of the window is inside it', [L.offsetMin('Etc/UTC', F0), L.offsetMin('Etc/UTC', F0 - 1)], [23, 0]);
+  L.useRules(RULES);
+
+  // 2. widerAwake keeps a candidate that does not move the bedtime. From 9 am to midnight,
+  // every longer day the picker offers still ends at midnight, so a filter that drops those
+  // has nothing left to offer: Palo Alto / London / Auckland then lose their answer entirely.
+  const AKL = town('Auckland, New Zealand');
+  const w = L.widerAwake([PA, LDN, AKL], '2026-07-15', undefined, [540, 1440]);
+  eq('longer day: widening only the morning still counts', w && [w.awake, w.b.kind, w.b.runs], [[480, 1440], 'awake', [[13, 15]]]);
+
+  // 3. The answer is a fresh object of exactly three keys, not the picker's own record (which
+  // carries its rank and its hours-added as well).
+  eq('longer day: the answer carries nothing extra', w && Object.keys(w), ['awake', 'g', 'b']);
+
+  // 4. gapWords at one minute: the smallest gap there is, and still 'ahead of'.
+  eq('a one-minute gap is ahead, not behind', [L.gapWords(1), L.gapWords(0), L.gapWords(-1)],
+    ['1 min ahead of', 'on the same time as', '1 min behind']);
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
