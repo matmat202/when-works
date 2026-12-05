@@ -542,5 +542,20 @@ eq('Shanghai works Saturday 10 Oct 2026', L.classify({ ymd: '2026-10-10', min: 6
     ['1 min ahead of', 'on the same time as', '1 min behind']);
 }
 
+// A bare return visit reopens the towns and hours last shown; a link with towns wins; the day is not carried.
+{
+  const PA = 'Palo Alto, California, United States', LDN = 'London, England, United Kingdom', TYO = 'Tokyo, Japan';
+  const saved = L.remember({ towns: [PA, LDN], work: [480, 960], awake: L.AWAKE });
+  eq('remember: towns and hours, never a day', saved, '?t=Palo+Alto%2C+California%2C+United+States&t=London%2C+England%2C+United+Kingdom&w=8-16');
+  eq('remember: 9 to 5 and 7 to 11 are left out', L.remember({ towns: [TYO], work: L.WORK, awake: L.AWAKE }), '?t=Tokyo%2C+Japan');
+  eq('start: a bare visit reopens what was saved', L.startState('', saved), { towns: [PA, LDN], ymd: null, work: [480, 960], awake: null });
+  eq('start: a link with towns wins, saved hours too', L.startState(`?t=${encodeURIComponent(TYO)}`, saved), { towns: [TYO], ymd: null, work: null, awake: null });
+  eq('start: a link\'s day and hours, saved towns', L.startState('?d=2026-12-25&a=6-24', saved), { towns: [PA, LDN], ymd: '2026-12-25', work: [480, 960], awake: [360, 1440] });
+  eq('start: a link\'s working hours beat saved ones', L.startState('?w=10-18', saved).work, [600, 1080]);
+  eq('start: a saved day is ignored', L.startState('', `${saved}&d=2026-01-01`).ymd, null);
+  eq('start: nothing saved, nothing in the link', L.startState('', null), { towns: [], ymd: null, work: null, awake: null });
+  eq('start: saved junk is dropped, not trusted', L.startState('', '?w=3-4&t=' + 'x'.repeat(300)), { towns: ['x'.repeat(120)], ymd: null, work: null, awake: null });
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

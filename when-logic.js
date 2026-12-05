@@ -456,6 +456,17 @@ export function decodeState(search) {
   return { towns, ymd: real ? d : null, work, awake };
 }
 
+// A bare visit (no towns in the link) reopens the towns and hours last shown on this device,
+// `saved` being what remember() wrote. The day is never carried, so a return visit opens on
+// today, and a link naming towns always wins: a shared link shows what was shared.
+export function startState(search, saved) {
+  const url = decodeState(search);
+  if (url.towns.length) return url;
+  const s = decodeState(saved);
+  return { towns: s.towns, ymd: url.ymd, work: url.work || s.work, awake: url.awake || s.awake };
+}
+export const remember = ({ towns, work, awake }) => encodeState({ towns, ymd: null, work, awake });
+
 // ---- one hour, carried out: to a calendar, or as text -----------------------------------
 // The event is written in UTC ("...Z"), so every calendar shows it in its own zone and no
 // VTIMEZONE has to be shipped. The towns' wall clocks go in the description for the humans.

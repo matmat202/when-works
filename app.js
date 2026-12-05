@@ -15,11 +15,13 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 
+const SAVED = 'when-works:last'; // the towns and hours last shown, for a bare return visit
 function sync() {
   const today = homeToday();
   history.replaceState(null, '', location.pathname + L.encodeState({
     towns: state.towns.map((t) => t.label), ymd: state.ymd === today ? null : state.ymd, work: state.work, awake: state.awake,
   }));
+  try { localStorage.setItem(SAVED, L.remember({ towns: state.towns.map((t) => t.label), work: state.work, awake: state.awake })); } catch { /* storage off */ }
 }
 
 // ---- the towns --------------------------------------------------------------------------
@@ -333,7 +335,9 @@ function swapIn(rest, redraw) {
 }
 
 async function main() {
-  const want = L.decodeState(location.search);
+  let saved = null;
+  try { saved = localStorage.getItem(SAVED); } catch { /* storage off */ }
+  const want = L.startState(location.search, saved);
   const hol = getJSON('data/holidays.json').catch(() => null);
   // The site's own tz offsets (see when-logic.js useRules); without them, the browser's Intl.
   const rules = getJSON('data/tz.json').catch(() => null);
