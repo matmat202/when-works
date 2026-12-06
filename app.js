@@ -345,7 +345,9 @@ async function main() {
   try { [doc, rest] = await loadPlaces(want.towns); } catch (e) { $('best').firstChild.textContent = `Could not load the list of towns (${e.message}). Reload to try again.`; return; }
   PLACES = doc.places; ZONES = doc.zones; WEEKEND = doc.weekend;
   HOLIDAYS = await hol;
-  L.useRules(await rules);
+  const table = await rules;
+  L.useRules(table);
+  $('tzsrc').textContent = L.tzSource(table);
   const find = (label) => { const p = L.resolveLabel(PLACES, label); return p ? L.toTown(p, ZONES, WEEKEND, HOLIDAYS) : null; };
   let towns = want.towns.map(find);
   state.missing = want.towns.filter((l, i) => l && l.trim() && !towns[i]);

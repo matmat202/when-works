@@ -36,6 +36,14 @@ const WD = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 // 2026-12-01 Chromium's 2026d put Havana and Winnipeg an hour behind their real clocks.
 let RULES = null;
 export function useRules(r) { RULES = r || null; }
+// The footer's first sentence, from the table the page actually loaded: it named the browser's
+// copy as the source for a week after tz.json began to outrank it (2026-12-01 to 12-06).
+export function tzSource(r) {
+  const db = 'the IANA time zone database, the one phones and computers set their clocks by';
+  if (!r || !r.tzdata) return `Time zones and clock changes come from your browser's own copy of ${db}.`;
+  const y0 = new Date(r.from).getUTCFullYear(), y1 = new Date(r.to - 1).getUTCFullYear();
+  return `Time zones and clock changes come from ${db}: release ${r.tzdata} for ${y0} to ${y1}, shipped with this page so an out-of-date browser cannot shift an hour, and your browser's own copy outside those years.`;
+}
 // The offset a zone's rules give at an instant, or null outside the window or for an unknown zone.
 function ruled(tz, ms) {
   const z = RULES && ms >= RULES.from && ms < RULES.to && RULES.zones[tz];

@@ -76,6 +76,11 @@ eq('table: a zone it lacks, Intl', L.offsetMin('Asia/Kathmandu', Date.UTC(2026, 
 L.useRules(null);
 eq('no table: Intl', L.offsetMin('Etc/UTC', Date.UTC(2026, 6, 1)), 0);
 L.useRules(RULES);
+eq('footer: the shipped table, its release and years', L.tzSource({ from: Date.UTC(2025, 0, 1), to: Date.UTC(2029, 0, 1), tzdata: '2026f' }),
+  "Time zones and clock changes come from the IANA time zone database, the one phones and computers set their clocks by: release 2026f for 2025 to 2028, shipped with this page so an out-of-date browser cannot shift an hour, and your browser's own copy outside those years.");
+eq('footer: the real table names its own release', L.tzSource(RULES).includes(`release ${RULES.tzdata} for `), true);
+eq('footer: no table, the browser', L.tzSource(null), "Time zones and clock changes come from your browser's own copy of the IANA time zone database, the one phones and computers set their clocks by.");
+eq('footer: a table without a release is not named', L.tzSource({ from: 0, to: 1 }).startsWith("Time zones and clock changes come from your browser's"), true);
 // Before the built window the page reads Intl, west of UTC as well as east.
 eq('before the built table: New York, July 2020, from Intl', L.offsetMin('America/New_York', Date.UTC(2020, 6, 1)), -240);
 eq('the built table names its tzdata', /^20\d\d[a-z]$/.test(RULES.tzdata), true);
