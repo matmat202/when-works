@@ -6,6 +6,7 @@ let PLACES = [], ZONES = [], WEEKEND = {};
 let HOLIDAYS = null; // data/holidays.json, or null if it failed to load (then only weekends count)
 let MORE = null; // while the page runs on seed.json: what a search with no match says
 const state = { towns: [], ymd: null, work: L.WORK, awake: L.AWAKE, pick: null, mins: 60, missing: [] }; // missing: link labels no town matched
+let ASIDE = null, SHOWN = null; // a link's towns: the saved ones it set aside, and what it first showed
 
 const homeToday = () => L.wall(state.towns[0].tz, Date.now()).ymd;
 const el = (tag, attrs = {}, ...kids) => {
@@ -21,7 +22,10 @@ function sync() {
   history.replaceState(null, '', location.pathname + L.encodeState({
     towns: state.towns.map((t) => t.label), ymd: state.ymd === today ? null : state.ymd, work: state.work, awake: state.awake,
   }));
-  try { localStorage.setItem(SAVED, L.remember({ towns: state.towns.map((t) => t.label), work: state.work, awake: state.awake })); } catch { /* storage off */ }
+  const mem = L.remember({ towns: state.towns.map((t) => t.label), work: state.work, awake: state.awake });
+  // A link's towns are not saved over the visitor's own until they are edited (or a day aside).
+  if (ASIDE) { SHOWN ??= mem; if (mem === SHOWN) return; ASIDE = null; }
+  try { localStorage.setItem(SAVED, mem); } catch { /* storage off */ }
 }
 
 // ---- the towns --------------------------------------------------------------------------
@@ -44,6 +48,10 @@ function drawTowns() {
     }
     return li;
   }));
+  const back = $('aside');
+  back.hidden = !ASIDE;
+  if (ASIDE) back.replaceChildren('These towns came from a link and are not saved. ',
+    el('a', { href: location.pathname + ASIDE.href }, `Back to yours: ${ASIDE.towns.map(L.short).join(', ')}`));
   const full = state.towns.length >= L.MAX_TOWNS;
   $('add').disabled = full;
   $('add').placeholder = full ? `${L.MAX_TOWNS} towns at most` : 'Add a town or city';
@@ -338,6 +346,7 @@ async function main() {
   let saved = null;
   try { saved = localStorage.getItem(SAVED); } catch { /* storage off */ }
   const want = L.startState(location.search, saved);
+  ASIDE = L.savedAside(location.search, saved);
   const hol = getJSON('data/holidays.json').catch(() => null);
   // The site's own tz offsets (see when-logic.js useRules); without them, the browser's Intl.
   const rules = getJSON('data/tz.json').catch(() => null);

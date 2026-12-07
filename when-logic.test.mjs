@@ -560,6 +560,14 @@ eq('Shanghai works Saturday 10 Oct 2026', L.classify({ ymd: '2026-10-10', min: 6
   eq('start: a saved day is ignored', L.startState('', `${saved}&d=2026-01-01`).ymd, null);
   eq('start: nothing saved, nothing in the link', L.startState('', null), { towns: [], ymd: null, work: null, awake: null });
   eq('start: saved junk is dropped, not trusted', L.startState('', '?w=3-4&t=' + 'x'.repeat(300)), { towns: ['x'.repeat(120)], ymd: null, work: null, awake: null });
+  eq('aside: a link with other towns keeps the saved ones aside', L.savedAside(`?t=${encodeURIComponent(TYO)}`, saved), { towns: [PA, LDN], href: saved });
+  eq('aside: a bare visit has nothing aside', L.savedAside('?d=2026-12-25', saved), null);
+  eq('aside: nothing saved, nothing aside', L.savedAside(`?t=${encodeURIComponent(TYO)}`, null), null);
+  eq('aside: the saved towns themselves are no visit, whatever the case', L.savedAside(`?t=${encodeURIComponent(PA.toLowerCase())}&t=${encodeURIComponent(LDN)}&w=10-18`, saved), null);
+  eq('aside: the saved towns plus one more are a visit', L.savedAside(`?t=${encodeURIComponent(PA)}&t=${encodeURIComponent(LDN)}&t=${encodeURIComponent(TYO)}`, saved)?.towns, [PA, LDN]);
+  eq('aside: the saved home town alone is a visit', L.savedAside(`?t=${encodeURIComponent(PA)}`, saved)?.towns, [PA, LDN]);
+  eq('aside: the saved towns, home swapped, are a visit', L.savedAside(`?t=${encodeURIComponent(LDN)}&t=${encodeURIComponent(PA)}`, saved)?.href, saved);
+  eq('aside: the way back carries the saved hours, never a day', L.savedAside(`?t=${encodeURIComponent(TYO)}`, `${saved}&d=2026-01-01`)?.href, saved);
 }
 
 console.log(`${pass} passed, ${fail} failed`);

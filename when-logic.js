@@ -474,6 +474,15 @@ export function startState(search, saved) {
   return { towns: s.towns, ymd: url.ymd, work: url.work || s.work, awake: url.awake || s.awake };
 }
 export const remember = ({ towns, work, awake }) => encodeState({ towns, ymd: null, work, awake });
+// A link naming other towns than the saved ones is someone else's set: the page shows it but
+// saves nothing until it is edited, and offers the saved towns back. null when the link names
+// no towns, nothing is saved, or the link names the saved towns, in the saved order.
+export function savedAside(search, saved) {
+  const url = decodeState(search), s = decodeState(saved);
+  if (!url.towns.length || !s.towns.length) return null;
+  if (url.towns.length === s.towns.length && url.towns.every((t, i) => fold(t) === fold(s.towns[i]))) return null;
+  return { towns: s.towns, href: remember(s) };
+}
 
 // ---- one hour, carried out: to a calendar, or as text -----------------------------------
 // The event is written in UTC ("...Z"), so every calendar shows it in its own zone and no
