@@ -657,6 +657,32 @@ eq('Shanghai works Saturday 10 Oct 2026', L.classify({ ymd: '2026-10-10', min: 6
   // days after a call on 1 Nov 2026, so it is one day outside.
   eq('ics weekly: the zone stops 3 x 366 days after the call', L.vtimezone('America/Los_Angeles', Date.UTC(2029, 10, 4, 9) - 1099 * L.DAY).filter((l) => l.startsWith('DTSTART')).at(-1), 'DTSTART:20290311T020000');
   eq('ics weekly: ...and holds a change one day inside', L.vtimezone('America/Los_Angeles', Date.UTC(2029, 10, 4, 9) - 1097 * L.DAY).filter((l) => l.startsWith('DTSTART')).at(-1), 'DTSTART:20291104T020000');
+  // The BACKWARD edge of that same window. The two above pin `ms + 3 * 366 * DAY` from both
+  // sides, but nothing pinned `ms - 366 * DAY`, and that is exactly where mutwatch's
+  // `366 -> 367` survived (2026-12-09). It survived the equiv sweep for a structural reason,
+  // not because it is equivalent: the sweep calls vtimezone at five fixed instants, and a
+  // single instant cannot move a lookback. Measured -- 0 of 356 zones x 5 swept instants
+  // differ under `367`, while an ordinary call instant does: asked on 2027-03-09, `367` adds
+  // a DAYLIGHT block for New York's 2026-03-08 change, which is more than a year before the
+  // call and so outside the window this function documents.
+  // DTSTART[0] is always the fixed 19700101T000000 standard block, so [1] is the first change.
+  const nyDst = Date.UTC(2026, 2, 8, 7);  // the 2026-03-08 spring-forward, 07:00 UTC
+  eq('ics weekly: the zone starts one year before the call, and a change 365 days back is in',
+     L.vtimezone('America/New_York', nyDst + 365 * L.DAY + 12 * L.HOUR).filter((l) => l.startsWith('DTSTART'))[1],
+     'DTSTART:20260308T020000');
+  eq('ics weekly: ...and the same change 366 days back is out',
+     L.vtimezone('America/New_York', nyDst + 366 * L.DAY + 12 * L.HOUR).filter((l) => l.startsWith('DTSTART'))[1],
+     'DTSTART:20261101T020000');
+  // vtimezone's `c.after > c.before ? 'DAYLIGHT' : 'STANDARD'` cannot be told from `>=`,
+  // because transitions() pushes an entry only after `if (o === prev) continue;` -- a tie is
+  // unreachable by construction, not merely unobserved. That is the whole reason the `>` is
+  // safe, so it is asserted rather than left to the comment: 0 ties in 784 entries across all
+  // 356 shipped zones over 2025-2029 (measured 2026-12-09); the six below are the DST zones
+  // that carry the shape, and cost 87 ms where all 356 cost minutes.
+  const dstZones = ['America/New_York', 'Europe/London', 'Australia/Sydney', 'Asia/Tehran', 'America/Santiago', 'Pacific/Auckland'];
+  const tr = dstZones.flatMap((tz) => L.transitions(tz, Date.UTC(2025, 0, 1), Date.UTC(2029, 0, 1)));
+  eq('a clock change never leaves the offset where it was, so DAYLIGHT vs STANDARD has no tie',
+     [tr.length > 30, tr.filter((e) => e.after === e.before).length], [true, 0]);
   // Tokyo 8 am Monday is Sunday in UTC: the repeat is on Monday, home's day.
   const tAt = L.atWall('Asia/Tokyo', '2026-12-07', 8 * 60);
   eq('ics/gcal weekly: the repeat is on home\'s weekday, not UTC\'s', [L.ics({ title: 'x', ms: tAt, mins: 30, details: 'x', stampMs: 0, weekly: 'Asia/Tokyo' }).split('\r\n').find((l) => l.startsWith('RRULE')),
