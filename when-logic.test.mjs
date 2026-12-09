@@ -644,6 +644,19 @@ eq('Shanghai works Saturday 10 Oct 2026', L.classify({ ymd: '2026-10-10', min: 6
   const sb = scal.indexOf('DTSTART:20270404T030000');
   eq('ics weekly: Sydney back at 3 am AEDT', scal.slice(sb - 1, sb + 3), ['BEGIN:STANDARD', 'DTSTART:20270404T030000', 'TZOFFSETFROM:+1100', 'TZOFFSETTO:+1000']);
 
+  // mutwatch 2026-12-08: three survivors the suite let through.
+  // The very next week can move: a call on 9 Mar 2027 moves on the 16th, its first repeat.
+  eq('weekly: the first repeat can be the move', L.weeklyMoves([pa[0], pa[1]], L.atWall('America/Los_Angeles', '2027-03-09', 540)).map((m) => L.moveWords(pa, m, 60)),
+    ['From Tue 16 Mar, London: 4 pm – 5 pm (5 pm until then)', 'From Tue 30 Mar, London: 5 pm – 6 pm (4 pm until then)']);
+  // Twelve moves over a year in four towns, each town's list interleaved with the others': the
+  // sort, not the town loop, sets the order (two towns came out right with a broken comparator).
+  const four = [pa[0], pa[1], T('Sydney', 'Australia/Sydney'), T('Santiago', 'America/Santiago')];
+  eq('weekly: a year of moves in four towns, in time order', L.weeklyMoves(four, at, 52).map((m) => `${m.i} ${iso(m.ms).slice(0, 10)}`), ['1 2027-03-16', '2 2027-03-16', '3 2027-03-16', '1 2027-03-30',
+    '2 2027-04-06', '3 2027-04-06', '3 2027-09-07', '2 2027-10-05', '1 2027-11-02', '1 2027-11-09', '2 2027-11-09', '3 2027-11-09']);
+  // The zone's blocks stop three 366-day years after the call: LA's 4 Nov 2029 change is 1,099
+  // days after a call on 1 Nov 2026, so it is one day outside.
+  eq('ics weekly: the zone stops 3 x 366 days after the call', L.vtimezone('America/Los_Angeles', Date.UTC(2029, 10, 4, 9) - 1099 * L.DAY).filter((l) => l.startsWith('DTSTART')).at(-1), 'DTSTART:20290311T020000');
+  eq('ics weekly: ...and holds a change one day inside', L.vtimezone('America/Los_Angeles', Date.UTC(2029, 10, 4, 9) - 1097 * L.DAY).filter((l) => l.startsWith('DTSTART')).at(-1), 'DTSTART:20291104T020000');
   // Tokyo 8 am Monday is Sunday in UTC: the repeat is on Monday, home's day.
   const tAt = L.atWall('Asia/Tokyo', '2026-12-07', 8 * 60);
   eq('ics/gcal weekly: the repeat is on home\'s weekday, not UTC\'s', [L.ics({ title: 'x', ms: tAt, mins: 30, details: 'x', stampMs: 0, weekly: 'Asia/Tokyo' }).split('\r\n').find((l) => l.startsWith('RRULE')),

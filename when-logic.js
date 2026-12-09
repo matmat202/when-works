@@ -574,7 +574,7 @@ export function weeklyMoves(towns, ms, weeks = WEEKS) {
       if (a.min !== b.min) out.push({ i, ms: at[k], before: a, after: b });
     }
   });
-  return out.sort((x, y) => x.ms - y.ms || x.i - y.i);
+  return out.sort((x, y) => x.ms - y.ms);  // stable (ES2019): a tie keeps the town order it was pushed in
 }
 
 // "From Tue 30 Mar, London: 2 pm – 3 pm (1 pm until then)", the date being home's. A start on
