@@ -514,8 +514,14 @@ export const slotTitle = (towns) => `Call: ${towns.map((t) => short(t.label)).jo
 export const utcStamp = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
 
 // Google Calendar's prefilled "new event" page.
-export function gcalUrl({ title, ms, mins, details }) {
+// weekly: the home zone's name; the event then repeats on that zone's clock (ctz + recur).
+export function gcalUrl({ title, ms, mins, details, weekly }) {
   const q = new URLSearchParams({ action: 'TEMPLATE', text: title, dates: `${utcStamp(ms)}/${utcStamp(ms + mins * MIN)}`, details });
+  if (weekly) {
+    q.set('dates', `${localStamp(wall(weekly, ms))}/${localStamp(wall(weekly, ms + mins * MIN))}`);
+    q.set('ctz', weekly);
+    q.set('recur', `RRULE:FREQ=WEEKLY;BYDAY=${DAYCODE[wall(weekly, ms).wd]}`);
+  }
   return `https://calendar.google.com/calendar/render?${q}`;
 }
 
@@ -535,13 +541,87 @@ export function icsFold(line) {
   return parts.join('\r\n ');
 }
 
-export function ics({ title, ms, mins, details, url, stampMs }) {
+// ---- a weekly call --------------------------------------------------------------------
+// A call that repeats each week keeps the HOME town's wall clock, as a calendar does with a
+// repeating event in its owner's zone; the other towns' hours then move on their clock changes
+// and on home's. These say when, which is the thing a "+8 h" rule of thumb gets wrong.
+export const WEEKS = 26;   // how far ahead the page looks: half a year holds both changes of a year
+
+// The instant a zone's wall clock reads `min` on `ymd`. A minute the clock skips (spring
+// forward) is read with the offset before the skip, and a minute it shows twice (fall back)
+// is the first of the two, as RFC 5545 3.3.5 says a calendar does.
+export function atWall(tz, ymd, min) {
+  const naive = utcOf(ymd) + min * MIN;
+  const before = offsetMin(tz, naive - DAY), after = offsetMin(tz, naive + DAY);
+  const hit = [naive - before * MIN, naive - after * MIN].filter((ms) => { const w = wall(tz, ms); return w.ymd === ymd && w.min === min; });
+  return hit.length ? Math.min(...hit) : naive - before * MIN;
+}
+
+// The next `weeks` starts of a weekly call first held at `ms`, on home's (towns[0]) wall clock.
+export function weeklyStarts(towns, ms, weeks = WEEKS) {
+  const home = towns[0].tz, w = wall(home, ms);
+  return Array.from({ length: weeks }, (_, k) => atWall(home, addDays(w.ymd, 7 * k), w.min));
+}
+
+// Every week a town's start differs from the week before: [{ i, ms, before, after }] where
+// before/after are wall() at the two starts, in time order, then town order.
+export function weeklyMoves(towns, ms, weeks = WEEKS) {
+  const at = weeklyStarts(towns, ms, weeks), out = [];
+  towns.forEach((t, i) => {
+    for (let k = 1; k < at.length; k++) {
+      const a = wall(t.tz, at[k - 1]), b = wall(t.tz, at[k]);
+      // A new weekday with the same minute would take a 24 h jump: the minute is the whole test.
+      if (a.min !== b.min) out.push({ i, ms: at[k], before: a, after: b });
+    }
+  });
+  return out.sort((x, y) => x.ms - y.ms || x.i - y.i);
+}
+
+// "From Tue 30 Mar, London: 2 pm – 3 pm (1 pm until then)", the date being home's. A start on
+// another day than home's names it, before and after: "Tokyo: 1 am – 2 am Wed (2 am Wed until then)".
+export function moveWords(towns, m, mins) {
+  const home = wall(towns[0].tz, m.ms), end = wall(towns[m.i].tz, m.ms + mins * MIN);
+  const at = (w) => `${time(w.min)}${w.wd !== home.wd ? ` ${DAYNAME[w.wd]}` : ''}`;
+  return `From ${dateWords(home.ymd)}, ${short(towns[m.i].label)}: ${time(m.after.min)} – ${at({ ...end, wd: m.after.wd })} (${at(m.before)} until then)`;
+}
+
+// "Every Tuesday at 7 am in Monterrey": the weekly call's anchor, on home's clock.
+const DAYLONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export function everyWords(towns, ms) {
+  const w = wall(towns[0].tz, ms);
+  return `Every ${DAYLONG[w.wd]} at ${time(w.min)} in ${short(towns[0].label)}`;
+}
+
+const DAYCODE = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+// "20261208T070000": a wall clock as RFC 5545 writes a local DATE-TIME.
+export const localStamp = (w) => `${w.ymd.replace(/-/g, '')}T${String(Math.floor(w.min / 60)).padStart(2, '0')}${String(w.min % 60).padStart(2, '0')}00`;
+// -360 -> "-0600", 345 -> "+0545".
+export const offStamp = (o) => `${o < 0 ? '-' : '+'}${String(Math.floor(Math.abs(o) / 60)).padStart(2, '0')}${String(Math.abs(o) % 60).padStart(2, '0')}`;
+
+// RFC 5545 3.6.5: the zone a repeating event's TZID names, spelled out from the same offsets the
+// page draws with, so a calendar app's own copy of the rules cannot move the call. One block
+// per change from a year before the call to three after; a zone with none gets one block.
+export function vtimezone(tz, ms) {
+  const from = ms - 366 * DAY, ch = transitions(tz, from, ms + 3 * 366 * DAY), o0 = offsetMin(tz, from);
+  const block = (kind, start, a, b) => [`BEGIN:${kind}`, `DTSTART:${start}`, `TZOFFSETFROM:${offStamp(a)}`, `TZOFFSETTO:${offStamp(b)}`, `END:${kind}`];
+  const out = ['BEGIN:VTIMEZONE', `TZID:${tz}`, ...block('STANDARD', '19700101T000000', o0, o0)];
+  // DTSTART is the onset on the clock as it read just before (3.8.3.3): the old offset.
+  for (const c of ch) out.push(...block(c.after > c.before ? 'DAYLIGHT' : 'STANDARD', localStamp(wall('UTC', c.ms + c.before * MIN)), c.before, c.after));
+  out.push('END:VTIMEZONE');
+  return out;
+}
+
+// weekly: the home zone's name; DTSTART/DTEND then read on its clock, with its VTIMEZONE.
+export function ics({ title, ms, mins, details, url, stampMs, weekly }) {
+  const at = (t) => (weekly ? `;TZID=${weekly}:${localStamp(wall(weekly, t))}` : `:${utcStamp(t)}`);
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//when-works//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    ...(weekly ? vtimezone(weekly, ms) : []),
     'BEGIN:VEVENT',
-    `UID:${utcStamp(ms)}-${mins}-${title.replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}@when-works`,
+    `UID:${utcStamp(ms)}-${mins}-${weekly ? 'weekly-' : ''}${title.replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}@when-works`,
     `DTSTAMP:${utcStamp(stampMs)}`,
-    `DTSTART:${utcStamp(ms)}`,
-    `DTEND:${utcStamp(ms + mins * MIN)}`,
+    `DTSTART${at(ms)}`,
+    `DTEND${at(ms + mins * MIN)}`,
+    ...(weekly ? [`RRULE:FREQ=WEEKLY;BYDAY=${DAYCODE[wall(weekly, ms).wd]}`] : []),
     `SUMMARY:${icsText(title)}`,
     `DESCRIPTION:${icsText(details)}`];
   if (url) lines.push(`URL:${url}`);

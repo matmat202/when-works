@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 let PLACES = [], ZONES = [], WEEKEND = {};
 let HOLIDAYS = null; // data/holidays.json, or null if it failed to load (then only weekends count)
 let MORE = null; // while the page runs on seed.json: what a search with no match says
-const state = { towns: [], ymd: null, work: L.WORK, awake: L.AWAKE, pick: null, mins: 60, missing: [] }; // missing: link labels no town matched
+const state = { towns: [], ymd: null, work: L.WORK, awake: L.AWAKE, pick: null, mins: 60, weekly: false, missing: [] }; // missing: link labels no town matched
 let ASIDE = null, SHOWN = null; // a link's towns: the saved ones it set aside, and what it first showed
 
 const homeToday = () => L.wall(state.towns[0].tz, Date.now()).ymd;
@@ -196,13 +196,23 @@ function drawSlot(g) {
   len.replaceChildren(...L.LENGTHS.map((m) => el('option', { value: m }, m < 60 ? `${m} min` : L.hm(m))));
   len.value = String(state.mins);
   const lines = L.slotLines(state.towns, state.pick, state.mins), title = L.slotTitle(state.towns);
-  const details = `${lines.join('\n')}\n\nWhen Works? ${location.href}`;
+  $('slotRep').value = state.weekly ? 'w' : '';
+  // A weekly call keeps home's clock; say which weeks the others' hours move, and by what.
+  const weekly = state.weekly ? home.tz : null, every = weekly && L.everyWords(state.towns, state.pick);
+  const moves = weekly ? L.weeklyMoves(state.towns, state.pick).map((m) => L.moveWords(state.towns, m, state.mins)) : [];
+  $('slotWeekly').hidden = !weekly;
+  $('slotEvery').textContent = !weekly ? '' : moves.length ? `${every}. The others' hours move when the clocks change:` : `${every}. No town's hours move in the next ${L.WEEKS} weeks.`;
+  $('slotMoves').replaceChildren(...moves.map((s) => el('li', {}, s)));
+  $('slotNote').textContent = weekly
+    ? `The event repeats on ${L.short(home.label)}'s clock, so each person's calendar moves it on the days above. Tap a row of the table to start there.`
+    : 'The event is saved in UTC, so each person\'s calendar shows it in their own time. Tap a row of the table to start there.';
+  const details = `${lines.join('\n')}${weekly ? `\n${every}.${moves.map((s) => `\n${s}`).join('')}` : ''}\n\nWhen Works? ${location.href}`;
   $('slotLines').replaceChildren(...lines.map((s) => el('li', {}, s)));
-  $('gcal').href = L.gcalUrl({ title, ms: state.pick, mins: state.mins, details });
-  const cal = L.ics({ title, ms: state.pick, mins: state.mins, details, url: location.href, stampMs: Date.now() });
+  $('gcal').href = L.gcalUrl({ title, ms: state.pick, mins: state.mins, details, weekly });
+  const cal = L.ics({ title, ms: state.pick, mins: state.mins, details, url: location.href, stampMs: Date.now(), weekly });
   $('icsLink').href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(cal);
   $('copied').textContent = '';
-  box.dataset.text = `${title}\n${lines.join('\n')}`;
+  box.dataset.text = `${title}\n${lines.join('\n')}${weekly ? `\n${every}.${moves.map((s) => `\n${s}`).join('')}` : ''}`;
 }
 
 // ---- the clock changes -----------------------------------------------------------------
@@ -311,6 +321,7 @@ function wire() {
   const redraw = () => { const g = L.grid(state.towns, state.ymd, state.work, state.awake); drawSlot(g); drawGrid(g, L.best(g)); };
   $('slotStart').addEventListener('change', () => { state.pick = Number($('slotStart').value); redraw(); });
   $('slotLen').addEventListener('change', () => { state.mins = Number($('slotLen').value); redraw(); });
+  $('slotRep').addEventListener('change', () => { state.weekly = $('slotRep').value === 'w'; redraw(); });
   $('copy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('slot').dataset.text); $('copied').textContent = 'Copied.'; }
     catch { $('copied').textContent = 'Could not copy: select the lines above instead.'; }

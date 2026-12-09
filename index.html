@@ -80,6 +80,7 @@ footer{font-size:12px;color:var(--ink-2);line-height:1.5;margin:18px 2px 8px}
 /* Each start names who is asleep, so it can be wider than a phone: the select shrinks, the text ellipsizes. */
 #slot label:first-child{flex:1 1 220px;min-width:0}#slotStart{flex:1;min-width:0;max-width:100%;text-overflow:ellipsis}
 select{font:inherit;font-size:15px;padding:8px 11px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+#slotEvery{margin:10px 0 4px;font-size:15px}#slotMoves{margin:0 0 10px;padding:0 0 0 18px;line-height:1.55;font-size:15px}#slotMoves:empty{display:none}
 #slotLines{margin:10px 0;padding:0 0 0 18px;line-height:1.55;font-variant-numeric:tabular-nums}
 .btn{display:inline-block;font-size:15px;padding:8px 11px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--accent);font-weight:600;text-decoration:none}
 #grid tbody tr{cursor:pointer}
@@ -135,15 +136,17 @@ input,select,textarea{font-size:16px!important}
   <div class="row">
     <label>Starts <select id="slotStart" aria-label="Start, in the home town's time"></select></label>
     <label>for <select id="slotLen" aria-label="How long"></select></label>
+    <label><select id="slotRep" aria-label="Repeat"><option value="">once</option><option value="w">every week</option></select></label>
   </div>
   <ul id="slotLines"></ul>
+  <div id="slotWeekly" hidden><p id="slotEvery"></p><ul id="slotMoves"></ul></div>
   <div class="row">
     <a id="gcal" class="btn" target="_blank" rel="noopener">Add to Google Calendar</a>
     <a id="icsLink" class="btn" download="when-works.ics">Download .ics</a>
     <button type="button" id="copy">Copy the times</button>
     <span id="copied" class="note" aria-live="polite"></span>
   </div>
-  <p class="note">The event is saved in UTC, so each person's calendar shows it in their own time. Tap a row of the table to start there.</p>
+  <p class="note" id="slotNote">The event is saved in UTC, so each person's calendar shows it in their own time. Tap a row of the table to start there.</p>
 </section>
 
 <section class="card">

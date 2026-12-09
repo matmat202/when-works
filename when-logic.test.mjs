@@ -81,6 +81,17 @@ eq('footer: the shipped table, its release and years', L.tzSource({ from: Date.U
 eq('footer: the real table names its own release', L.tzSource(RULES).includes(`release ${RULES.tzdata} for `), true);
 eq('footer: no table, the browser', L.tzSource(null), "Time zones and clock changes come from your browser's own copy of the IANA time zone database, the one phones and computers set their clocks by.");
 eq('footer: a table without a release is not named', L.tzSource({ from: 0, to: 1 }).startsWith("Time zones and clock changes come from your browser's"), true);
+// The footer names the window's last year as `new Date(to - 1)`, which is right only because
+// `to` is an exclusive bound landing exactly on 1 January: one millisecond later and the
+// sentence would claim a year the table does not cover. Nothing else says so, and it is a
+// property of the built file, not of the code -- so assert it on the file.
+{
+  const yr = (ms) => new Date(ms).getUTCFullYear();
+  eq('footer: the shipped window is whole UTC years, which is what makes `to - 1` the last one',
+    [RULES.from === Date.UTC(yr(RULES.from), 0, 1), RULES.to === Date.UTC(yr(RULES.to), 0, 1)], [true, true]);
+  eq('footer: and so it names the year before `to`, not `to` itself',
+    L.tzSource(RULES).includes(` for ${yr(RULES.from)} to ${yr(RULES.to) - 1},`), true);
+}
 // Before the built window the page reads Intl, west of UTC as well as east.
 eq('before the built table: New York, July 2020, from Intl', L.offsetMin('America/New_York', Date.UTC(2020, 6, 1)), -240);
 eq('the built table names its tzdata', /^20\d\d[a-z]$/.test(RULES.tzdata), true);
@@ -568,6 +579,84 @@ eq('Shanghai works Saturday 10 Oct 2026', L.classify({ ymd: '2026-10-10', min: 6
   eq('aside: the saved home town alone is a visit', L.savedAside(`?t=${encodeURIComponent(PA)}`, saved)?.towns, [PA, LDN]);
   eq('aside: the saved towns, home swapped, are a visit', L.savedAside(`?t=${encodeURIComponent(LDN)}&t=${encodeURIComponent(PA)}`, saved)?.href, saved);
   eq('aside: the way back carries the saved hours, never a day', L.savedAside(`?t=${encodeURIComponent(TYO)}`, `${saved}&d=2026-01-01`)?.href, saved);
+}
+
+// ---- a weekly call (2026-12-08): home's clock is kept, the others' hours move ---------
+// Every expectation by hand from the published rules: the US changes 14 Mar and 7 Nov 2027,
+// the UK 28 Mar and 31 Oct 2027, Mexico and Japan not at all.
+{
+  const T = (label, tz) => ({ label, tz });
+  const pa = [T('Palo Alto, California', 'America/Los_Angeles'), T('London', 'Europe/London'), T('Tokyo', 'Asia/Tokyo')];
+  const mty = [T('Monterrey', 'America/Monterrey'), T('London', 'Europe/London'), T('Tokyo', 'Asia/Tokyo')];
+  const iso = (ms) => new Date(ms).toISOString().slice(0, 16);
+  eq('atWall: an ordinary minute', iso(L.atWall('Asia/Kathmandu', '2026-12-08', 9 * 60)), '2026-12-08T03:15');
+  eq('atWall: a skipped minute reads with the offset before (2:30 am -> 3:30 PDT)', iso(L.atWall('America/Los_Angeles', '2027-03-14', 150)), '2027-03-14T10:30');
+  eq('atWall: a minute shown twice is the first (1:30 PDT)', iso(L.atWall('America/Los_Angeles', '2027-11-07', 90)), '2027-11-07T08:30');
+  eq('atWall: the minute after a fall-back hour', iso(L.atWall('America/Los_Angeles', '2027-11-07', 120)), '2027-11-07T10:00');
+  eq('atWall: a day that starts at 1 am (Havana, 2026-03-08 midnight skipped)', iso(L.atWall('America/Havana', '2026-03-08', 0)), '2026-03-08T05:00');
+
+  const at = L.atWall('America/Los_Angeles', '2026-12-08', 9 * 60);
+  const starts = L.weeklyStarts(pa, at);
+  eq('weekly: 26 starts, each 9 am on a Tuesday in Palo Alto', [starts.length, starts.every((ms) => { const w = L.wall('America/Los_Angeles', ms); return w.min === 540 && w.wd === 2; })], [26, true]);
+  eq('weekly: the first is the call itself, the last 25 weeks on', [starts[0] === at, L.wall('America/Los_Angeles', starts[25]).ymd], [true, '2027-06-01']);
+  eq('weekly: 7 days apart, but 1 h shorter across 14 Mar', [starts[13] - starts[12], starts[14] - starts[13]], [7 * L.DAY, 7 * L.DAY - L.HOUR]);
+  eq('weekly: a short series', L.weeklyStarts(pa, at, 3).length, 3);
+  const pm = L.weeklyMoves(pa, at);
+  eq('weekly: Palo Alto / London / Tokyo moves, by hand', pm.map((m) => L.moveWords(pa, m, 60)), [
+    'From Tue 16 Mar, London: 4 pm – 5 pm (5 pm until then)',
+    'From Tue 16 Mar, Tokyo: 1 am – 2 am Wed (2 am Wed until then)',
+    'From Tue 30 Mar, London: 5 pm – 6 pm (4 pm until then)',
+  ]);
+  eq('weekly: a move is the week it happens, in town order', pm.map((m) => [m.i, iso(m.ms)]), [[1, '2027-03-16T16:00'], [2, '2027-03-16T16:00'], [1, '2027-03-30T16:00']]);
+  const mm = L.weeklyMoves(mty, L.atWall('America/Monterrey', '2026-12-08', 16 * 60));
+  eq('weekly: from Monterrey only London moves, once', mm.map((m) => L.moveWords(mty, m, 60)), ['From Tue 30 Mar, London: 11 pm – 12 am (10 pm until then)']);
+  eq('weekly: inside 26 weeks only', L.weeklyMoves(mty, L.atWall('America/Monterrey', '2026-12-08', 16 * 60), 16).length, 0);
+  eq('weekly: never a move in towns without clock changes', L.weeklyMoves([mty[0], mty[2]], L.atWall('America/Monterrey', '2026-12-08', 16 * 60)), []);
+  // Tokyo 8 am Mon is Sunday evening in Palo Alto: across 14 Mar, PA's Sunday 3 pm -> 4 pm.
+  const ty = [mty[2], pa[0]], tm = L.weeklyMoves(ty, L.atWall('Asia/Tokyo', '2026-12-07', 8 * 60), 52);  // a year: both changes
+  eq('weekly: a town on another day names it, before and after', tm.map((m) => L.moveWords(ty, m, 30)), ['From Mon 15 Mar, Palo Alto: 4 pm – 4:30 pm Sun (3 pm Sun until then)', 'From Mon 8 Nov, Palo Alto: 3 pm – 3:30 pm Sun (4 pm Sun until then)']);
+  // Tokyo 4 pm Mon is 11 pm Sunday in Palo Alto in winter, 12 am MONDAY in summer: the day itself moves.
+  const dm = L.weeklyMoves(ty, L.atWall('Asia/Tokyo', '2026-12-07', 16 * 60), 52);
+  eq('weekly: a move across midnight is a move', dm.map((m) => L.moveWords(ty, m, 60)), ['From Mon 15 Mar, Palo Alto: 12 am – 1 am (11 pm Sun until then)', 'From Mon 8 Nov, Palo Alto: 11 pm – 12 am Sun (12 am until then)']);
+  eq('everyWords', [L.everyWords(pa, at), L.everyWords(ty, L.atWall('Asia/Tokyo', '2026-12-13', 30))], ['Every Tuesday at 9 am in Palo Alto', 'Every Sunday at 12:30 am in Tokyo']);
+
+  eq('offStamp: west, east, half and three-quarter hours, zero', [-480, 60, -210, 345, 630, 0].map(L.offStamp), ['-0800', '+0100', '-0330', '+0545', '+1030', '+0000']);
+  eq('localStamp', [L.localStamp({ ymd: '2026-12-08', min: 0 }), L.localStamp({ ymd: '2027-01-31', min: 23 * 60 + 45 })], ['20261208T000000', '20270131T234500']);
+
+  const wcal = L.ics({ title: 'Call: Palo Alto / London', ms: at, mins: 60, details: 'x', stampMs: Date.UTC(2026, 11, 8), weekly: 'America/Los_Angeles' });
+  const wl = wcal.replace(/\r\n[ \t]/g, '').split('\r\n').filter(Boolean);
+  const get = (k) => wl.filter((l) => l.startsWith(k)).map((l) => l.slice(l.indexOf(':') + 1));
+  eq('ics weekly: start and end on home\'s clock, every Tuesday', [get('DTSTART;TZID=America/Los_Angeles'), get('DTEND;TZID=America/Los_Angeles'), get('RRULE')],
+    [['20261208T090000'], ['20261208T100000'], ['FREQ=WEEKLY;BYDAY=TU']]);
+  eq('ics weekly: the zone is spelled out, before the event', [wl.indexOf('BEGIN:VTIMEZONE') > 0, wl.indexOf('END:VTIMEZONE') < wl.indexOf('BEGIN:VEVENT'), get('TZID')], [true, true, ['America/Los_Angeles']]);
+  // Each block: [kind, DTSTART, from, to]. A year before the call to three after.
+  const blocks = [];
+  wl.forEach((l, k) => { if (l === 'BEGIN:STANDARD' || l === 'BEGIN:DAYLIGHT') blocks.push([l.slice(6), ...wl.slice(k + 1, k + 4).map((x) => x.slice(x.indexOf(':') + 1))]); });
+  eq('ics weekly: the 2027 changes, onset on the clock before', blocks.filter((b) => b[1].startsWith('2027')), [['DAYLIGHT', '20270314T020000', '-0800', '-0700'], ['STANDARD', '20271107T020000', '-0700', '-0800']]);
+  eq('ics weekly: one block per change, Dec 2025 to Dec 2029, plus the first', [blocks.length, blocks[0], blocks.at(-1)[1]], [9, ['STANDARD', '19700101T000000', '-0800', '-0800'], '20291104T020000']);
+  const zcal = L.ics({ title: 'x', ms: at, mins: 30, details: 'x', stampMs: 0, weekly: 'Asia/Kathmandu' }).split('\r\n');
+  eq('ics weekly: a zone without changes is one block at its offset', zcal.slice(zcal.indexOf('BEGIN:VTIMEZONE'), zcal.indexOf('END:VTIMEZONE') + 1),
+    ['BEGIN:VTIMEZONE', 'TZID:Asia/Kathmandu', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0545', 'TZOFFSETTO:+0545', 'END:STANDARD', 'END:VTIMEZONE']);
+  eq('ics weekly: its own UID, the start on Kathmandu\'s clock', [/-weekly-/.test(wcal), zcal.find((l) => l.startsWith('DTSTART;'))], [true, 'DTSTART;TZID=Asia/Kathmandu:20261208T224500']);
+  eq('ics once: no zone, no repeat', [/VTIMEZONE|RRULE|TZID/.test(cal), /-weekly-/.test(cal)], [false, false]);
+  // Southern hemisphere: Sydney goes forward on 4 Oct 2026 and back on 4 Apr 2027.
+  const scal = L.ics({ title: 'x', ms: Date.UTC(2026, 11, 8), mins: 30, details: 'x', stampMs: 0, weekly: 'Australia/Sydney' }).split('\r\n');
+  const sb = scal.indexOf('DTSTART:20270404T030000');
+  eq('ics weekly: Sydney back at 3 am AEDT', scal.slice(sb - 1, sb + 3), ['BEGIN:STANDARD', 'DTSTART:20270404T030000', 'TZOFFSETFROM:+1100', 'TZOFFSETTO:+1000']);
+
+  // Tokyo 8 am Monday is Sunday in UTC: the repeat is on Monday, home's day.
+  const tAt = L.atWall('Asia/Tokyo', '2026-12-07', 8 * 60);
+  eq('ics/gcal weekly: the repeat is on home\'s weekday, not UTC\'s', [L.ics({ title: 'x', ms: tAt, mins: 30, details: 'x', stampMs: 0, weekly: 'Asia/Tokyo' }).split('\r\n').find((l) => l.startsWith('RRULE')),
+    new URL(L.gcalUrl({ title: 'x', ms: tAt, mins: 30, details: 'x', weekly: 'Asia/Tokyo' })).searchParams.get('recur')], ['RRULE:FREQ=WEEKLY;BYDAY=MO', 'RRULE:FREQ=WEEKLY;BYDAY=MO']);
+  // A call on 10 Mar 2027 (PST) looks back to 9 Mar 2026 (PDT): the first block is the offset
+  // before the first change listed, so it must hand over to it seamlessly.
+  const mcal = L.ics({ title: 'x', ms: L.atWall('America/Los_Angeles', '2027-03-10', 600), mins: 30, details: 'x', stampMs: 0, weekly: 'America/Los_Angeles' }).split('\r\n');
+  const offs = mcal.filter((l) => /^TZOFFSET(FROM|TO):/.test(l)).map((l) => l.split(':')[1]);
+  eq('ics weekly: each block starts at the offset the one before ended on', [offs.slice(0, 4), offs.every((o, k) => k % 2 === 0 || k + 1 >= offs.length || o === offs[k + 1])], [['-0700', '-0700', '-0700', '-0800'], true]);
+  const wq = new URL(L.gcalUrl({ title: 'Call', ms: at, mins: 60, details: 'x', weekly: 'America/Los_Angeles' })).searchParams;
+  eq('gcal weekly: home\'s clock, its zone, every Tuesday', [wq.get('dates'), wq.get('ctz'), wq.get('recur')], ['20261208T090000/20261208T100000', 'America/Los_Angeles', 'RRULE:FREQ=WEEKLY;BYDAY=TU']);
+  const oq = new URL(L.gcalUrl({ title: 'Call', ms: at, mins: 60, details: 'x' })).searchParams;
+  eq('gcal once: UTC, no zone, no repeat', [oq.get('dates'), oq.get('ctz'), oq.get('recur')], ['20261208T170000Z/20261208T180000Z', null, null]);
 }
 
 console.log(`${pass} passed, ${fail} failed`);
