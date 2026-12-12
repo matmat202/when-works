@@ -97,6 +97,10 @@ function drawBest(g, b) {
   else if (b.kind === 'awake') head = `No hour has everyone at work. Everyone is awake for ${hrs(runs[0])}: ${span(g, runs[0], 0)} in ${home}.`;
   else head = `No hour has everyone awake. The fewest asleep is ${b.asleep} of ${n}: ${span(g, runs[0], 0)} in ${home}, ${asleep(runs[0])}.`;
   const kids = [el('p', { class: 'head' }, head), ...holidayLines(g)];
+  // A day with no working hour together: say whose weekend took it, and name a weekend that is
+  // not Saturday and Sunday (Riyadh's Friday), which the table's colours alone never explain.
+  const wk = n > 1 && b.kind !== 'work' ? L.weekendLine(L.weekendNotes(state.towns, g, state.work), state.towns, (k) => country(state.towns[k])) : null;
+  if (wk) kids.push(el('p', { class: 'wkd' }, wk));
   // A day with no shared working hour (a weekend, a holiday, or towns too far apart): say which
   // day has one, a tap away, or that none comes, so nobody pages through days that never will.
   // It goes after the stretch lists: above them it split the headline from the hours it names,

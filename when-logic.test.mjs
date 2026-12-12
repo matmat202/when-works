@@ -698,5 +698,55 @@ eq('Shanghai works Saturday 10 Oct 2026', L.classify({ ymd: '2026-10-10', min: 6
   eq('gcal once: UTC, no zone, no repeat', [oq.get('dates'), oq.get('ctz'), oq.get('recur')], ['20261208T170000Z/20261208T180000Z', null, null]);
 }
 
+// ---- whose weekend took the working hours (weekendNotes, weekendLine) ---------------------
+{
+  const NYC = town('New York City, New York, United States'), RUH = town('Riyadh, Riyadh Region, Saudi Arabia');
+  const THR = town('Tehran, Iran'), DEL = town('New Delhi, Delhi, India'), CAI = town('Cairo, Egypt');
+  const ts = [LDN, NYC, RUH, TYO, THR, DEL, CAI];
+  const cty = (k) => ts[k].label.split(', ').at(-1);
+  const line = (towns, d) => L.weekendLine(L.weekendNotes(towns, L.grid(towns, d)), towns, (k) => towns[k].label.split(', ').at(-1));
+  // London's Friday is a working day; Riyadh's is its weekend, and nobody guesses Friday.
+  eq('Riyadh Friday: one note, Riyadh', L.weekendNotes([LDN, RUH], L.grid([LDN, RUH], '2026-12-18')), [{ k: 1, ymd: '2026-12-18' }]);
+  eq('Riyadh Friday: the line names the weekend', line([LDN, RUH], '2026-12-18'),
+    "Fri 18 Dec is the weekend in Riyadh (Saudi Arabia's weekend is Friday and Saturday).");
+  // Saturday: both off; a Sat-Sun weekend is not explained.
+  eq('Saturday, London and New York', line([LDN, NYC], '2026-12-12'), 'Sat 12 Dec is the weekend in London and New York City.');
+  // Monterrey's Saturday starts at 3 pm Saturday in Tokyo and reaches 9 am Sunday: two dates, in date order.
+  // (Palo Alto's starts at 5 pm, so only Tokyo's Sunday is noted.)
+  const MTY = town('Monterrey, Nuevo León, Mexico');
+  eq('Monterrey Saturday: Tokyo on two days', line([MTY, TYO], '2026-12-12'),
+    'Sat 12 Dec is the weekend in Monterrey and Tokyo and Sun 13 Dec in Tokyo.');
+  eq('Palo Alto Saturday: Tokyo on Sunday only', line([PA, TYO], '2026-12-12'), 'Sat 12 Dec is the weekend in Palo Alto and Sun 13 Dec in Tokyo.');
+  // Towns listed in town order on each date even when a later town is noted first.
+  eq('town order within a date', L.weekendLine([{ k: 2, ymd: '2026-12-12' }, { k: 0, ymd: '2026-12-12' }, { k: 1, ymd: '2026-12-12' }], ts, cty),
+    'Sat 12 Dec is the weekend in London, New York City and Riyadh (Saudi Arabia\'s weekend is Friday and Saturday).');
+  // Dates in date order even when noted out of order.
+  eq('date order', L.weekendLine([{ k: 1, ymd: '2026-12-13' }, { k: 0, ymd: '2026-12-12' }], ts, cty), 'Sat 12 Dec is the weekend in London and Sun 13 Dec in New York City.');
+  // One-day weekends and two countries sharing one weekend.
+  eq('Iran and India: one-day weekends', L.weekendLine([{ k: 4, ymd: '2026-12-18' }, { k: 5, ymd: '2026-12-20' }], ts, cty),
+    "Fri 18 Dec is the weekend in Tehran and Sun 20 Dec in New Delhi (Iran's weekend is Friday; India's weekend is Sunday).");
+  eq('two countries, one weekend: named once', L.weekendLine([{ k: 2, ymd: '2026-12-18' }, { k: 6, ymd: '2026-12-18' }, { k: 2, ymd: '2026-12-19' }], ts, cty),
+    'Fri 18 Dec is the weekend in Riyadh and Cairo and Sat 19 Dec in Riyadh (the weekend is Friday and Saturday in Saudi Arabia and Egypt).');
+  eq('weekendName: a pair, one day, a wrap', [L.weekendName([5, 6]), L.weekendName([0, 0]), L.weekendName([6, 0])], ['Friday and Saturday', 'Sunday', 'Saturday and Sunday']);
+  eq('no notes, no line', L.weekendLine([], ts, cty), null);
+  // No country in the table rests Saturday alone, but a weekend that only STARTS on Saturday is still not Sat-Sun.
+  eq('a Saturday-only weekend is named', L.weekendLine([{ k: 0, ymd: '2026-12-12' }], [{ label: 'Kathmandu, Nepal', weekend: [6, 6] }], () => 'Nepal'),
+    "Sat 12 Dec is the weekend in Kathmandu (Nepal's weekend is Saturday).");
+  // A holiday has its own line; a weekend day made a working day is not off.
+  eq('Christmas on a Friday is a holiday, not a weekend', L.weekendNotes([NYC, LDN], L.grid([NYC, LDN], '2026-12-25')), []);
+  eq('Boxing Day falls on Saturday: London\'s note is the holiday\'s, New York\'s the weekend\'s',
+    L.weekendNotes([NYC, LDN], L.grid([NYC, LDN], '2026-12-26')), [{ k: 0, ymd: '2026-12-26' }]);
+  eq('Shanghai\'s moved Saturday is not a weekend', L.weekendNotes([SHA], L.grid([SHA], '2026-10-10')), []);
+  // Only the working hours: Tokyo's Sunday seen at 3 am to 8 am is not noted (9 to 5 only), nor with the hours moved.
+  // London's Friday shows Tokyo's Saturday only from midnight to 8 am.
+  eq('a weekend seen only outside working hours is not noted', L.weekendNotes([LDN, TYO], L.grid([LDN, TYO], '2026-12-11')), []);
+  // Palo Alto's Friday 4 pm is Tokyo's Saturday 9 am; with work ending at 9 am that hour is out.
+  eq('Palo Alto Friday: Tokyo\'s Saturday is noted', L.weekendNotes([PA, TYO], L.grid([PA, TYO], '2026-12-11')), [{ k: 1, ymd: '2026-12-12' }]);
+  // Tokyo's Monday starts at 7 am Sunday in Palo Alto: with work ending at 7 am that hour is out, at 8 am it is in.
+  const tp = L.grid([TYO, PA], '2026-12-14');
+  eq('the edge of the working day: its end hour is not work', [L.weekendNotes([TYO, PA], tp, [0, 7 * 60]), L.weekendNotes([TYO, PA], tp, [0, 8 * 60])], [[], [{ k: 1, ymd: '2026-12-13' }]]);
+  eq('a weekday, no notes', L.weekendNotes([LDN, NYC], L.grid([LDN, NYC], '2026-12-14')), []);
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

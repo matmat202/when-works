@@ -177,6 +177,50 @@ export function holidayNotes(towns, g, years, work = WORK) {
   return { notes, unknown: [...unknown].sort() };
 }
 
+// The weekend days the grid's working hours fall on, the way holidayNotes finds holidays: each
+// town's local day whose 9-to-5 the grid shows that is a weekend day, unless a holiday already
+// explains it (it has its own line) or the country made it a working day. [{ k, ymd }], in town
+// order. A day that already has a working hour together does not need one.
+export function weekendNotes(towns, g, work = WORK) {
+  const notes = [], seen = new Set();
+  g.forEach((r) => r.cells.forEach((c, k) => {
+    if (c.min < work[0] || c.min >= work[1]) return;
+    const key = `${k} ${c.ymd}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const hol = towns[k].hol;
+    if (hol && (hol.off[c.ymd] || hol.work.includes(c.ymd))) return;
+    if (inWeekend(c.wd, towns[k].weekend)) notes.push({ k, ymd: c.ymd });
+  }));
+  return notes;
+}
+
+const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// "Friday and Saturday", "Friday" (Iran), "Sunday" (India); a wrapping pair reads the same way.
+export const weekendName = ([first, last]) => first === last ? WEEKDAY[first] : `${WEEKDAY[first]} and ${WEEKDAY[last]}`;
+
+// One sentence for weekendNotes, a clause per date, towns in order, and the weekend named for
+// every country whose weekend is not Saturday and Sunday, since that is what nobody guesses:
+// "Fri 18 Dec is the weekend in Riyadh (Saudi Arabia's weekend is Friday and Saturday)."
+// null for no notes.
+export function weekendLine(notes, towns, countryOf) {
+  if (!notes.length) return null;
+  const byDay = new Map();
+  for (const n of notes) { if (!byDay.has(n.ymd)) byDay.set(n.ymd, []); byDay.get(n.ymd).push(n.k); }
+  const days = [...byDay.keys()].sort();
+  const clause = (ymd) => `${dateWords(ymd)}${ymd === days[0] ? ' is the weekend' : ''} in ${andList(byDay.get(ymd).sort((x, y) => x - y).map((k) => short(towns[k].label)))}`;
+  const odd = new Map();
+  for (const n of notes) {
+    const w = towns[n.k].weekend;
+    if (w[0] === WORLD_WEEKEND[0] && w[1] === WORLD_WEEKEND[1]) continue;
+    const name = weekendName(w);
+    if (!odd.has(name)) odd.set(name, []);
+    if (!odd.get(name).includes(countryOf(n.k))) odd.get(name).push(countryOf(n.k));
+  }
+  const why = [...odd].map(([name, cs]) => cs.length === 1 ? `${cs[0]}'s weekend is ${name}` : `the weekend is ${name} in ${andList(cs)}`);
+  return `${andList(days.map(clause))}${why.length ? ` (${why.join('; ')})` : ''}.`;
+}
+
 // One line per holiday, not per town: notes for the same day and the same holiday name (or,
 // for a moved working day, the same country, whose name the line carries) become one, with
 // every town in it, ks in the towns' order (home first). Lines keep the order first noted.
