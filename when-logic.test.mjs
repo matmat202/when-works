@@ -154,7 +154,10 @@ eq('biggest town in Asia/Kolkata', L.placeLabel(L.biggestIn(doc.places, doc.zone
   eq('shipped: a hint is a real town of the same country',
     doc.places.every((p) => !p[L.P.NEAR] || doc.places.some((o) => o[L.P.NAME] === p[L.P.NEAR] && o[L.P.CN] === p[L.P.CN])), true);
   // The coordinates near() needs are a build-time input only; none may reach the page.
-  eq('shipped: no row carries coordinates', doc.places.every((p) => p.length === 6 || (p.length === 7 && typeof p[L.P.NEAR] === 'string')), true);
+  // A 7th field is a near-hint, an 8th the other names: both strings, never a lat/lon number.
+  eq('shipped: no row carries coordinates', doc.places.every((p) => p.length >= 6 && p.length <= 8 && p.slice(6).every((f) => typeof f === 'string')), true);
+  eq('shipped: an 8th field is never empty, and only big cities carry one',
+    doc.places.every((p) => p.length < 8 || (p[L.P.AKA].length > 0 && p[L.P.POP] >= 500000)), true);
 }
 const s = L.encodeState({ towns: ['Palo Alto, California, United States', 'London, England, United Kingdom'], ymd: '2026-11-02' });
 eq('url round trip', L.decodeState(s), { towns: ['Palo Alto, California, United States', 'London, England, United Kingdom'], ymd: '2026-11-02', work: null, awake: null });
@@ -216,6 +219,49 @@ eq('time past midnight wraps', [L.time(1440), L.time(1500)], ['12 am', '1 am']);
 const named = [['Parisville', '', 'X', 'XX', 9, 0], ['Paris', 'Île-de-France', 'France', 'FR', 8, 0], ['Paris Hill', '', 'X', 'XX', 7, 0], ['Paris', 'Texas', 'United States', 'US', 6, 0]];
 eq('whole-name matches before the more populous prefixes', L.matchPlaces(named, 'paris').map(L.placeLabel),
   ['Paris, Île-de-France, France', 'Paris, Texas, United States', 'Parisville, X', 'Paris Hill, X']);
+// Other names (when-aka, 2026-12-14): "Bombay", "Washington DC" found nothing; "Calcutta" only
+// a South African town. Rows in population order, the bigger city first, so ranking by array
+// order or by population would put it ahead of the towns really called that.
+const aka = [['Kolkata', 'West Bengal', 'India', 'IN', 4631392, 0, '', 'Calcutta|Kalkutta'],
+  ['Bigtown', 'A', 'X', 'XX', 3000000, 0, '', 'Bombayville'],
+  ['Washington', 'District of Columbia', 'United States', 'US', 689545, 0, '', 'D.C.|Washington DC'],
+  ['Mumbai', 'Maharashtra', 'India', 'IN', 600000, 0, '', 'Bombay|Bombai'],
+  ['Calcutta', 'Mpumalanga', 'South Africa', 'ZA', 35864, 0],
+  ['Washington', 'Utah', 'United States', 'US', 24299, 0],
+  ['Calcutta Heights', '', 'X', 'XX', 20000, 0],
+  ['Washington', 'Dcounty', 'X', 'XX', 1000, 0],
+  ['Twin', 'B', 'X', 'XX', 900, 0, '', 'Bombay']];
+const lab = (q, n) => L.matchPlaces(aka, q, n).map(L.placeLabel);
+eq('another name ranks after every own-name match, whole and prefix',
+  lab('calcutta'), ['Calcutta, Mpumalanga, South Africa', 'Calcutta Heights, X', 'Kolkata, West Bengal, India']);
+eq('a whole other name before a prefix of one, though the prefix city is bigger',
+  lab('bombay'), ['Mumbai, Maharashtra, India', 'Twin, B, X', 'Bigtown, A, X']);
+eq('a prefix of another name finds it', lab('kalk'), ['Kolkata, West Bengal, India']);
+eq('the region test still applies to another name', [lab('bombay, france'), lab('bombay, ind')], [[], ['Mumbai, Maharashtra, India']]);
+eq('"Washington, DC": the whole query is another name, so the region test is skipped',
+  [lab('Washington, DC'), lab('washington dc'), lab('washington, utah')],
+  [['Washington, Dcounty, X', 'Washington, District of Columbia, United States'], ['Washington, District of Columbia, United States'], ['Washington, Utah, United States']]);
+eq('own names still fill the limit first', lab('calcutta', 2), ['Calcutta, Mpumalanga, South Africa', 'Calcutta Heights, X']);
+eq('akaHit: the name a row was found by; null when its own name matched',
+  [L.akaHit(aka[3], 'bombay'), L.akaHit(aka[3], 'Bomba'), L.akaHit(aka[3], 'mumb'), L.akaHit(aka[2], 'Washington, DC'), L.akaHit(aka[0], 'paris'), L.akaHit(aka[4], 'calcutta'), L.akaHit(aka[3], '')],
+  ['Bombay', 'Bombay', null, 'Washington DC', null, null, null]);
+eq('akaHit: null when the own name matches, though another name shares the prefix', L.akaHit(aka[0], 'k'), null);
+eq('akaHit: a whole other name before an earlier-listed prefix', L.akaHit(['M', '', 'X', 'XX', 1, 0, '', 'Bombayville|Bombay'], 'bombay'), 'Bombay');
+eq('akaHit prefers the whole query over its town part', L.akaHit(['W', '', 'X', 'XX', 1, 0, '', 'Wa|Wa Ca'], 'Wa, Ca'), 'Wa Ca');
+eq('akas: none, several', [L.akas(aka[4]), L.akas(aka[3])], [[], ['Bombay', 'Bombai']]);
+{ // The shipped list: names people type, and towns that must not be pushed down by one.
+  const first = (q) => { const p = L.matchPlaces(doc.places, q)[0]; return p ? L.placeLabel(p) : null; };
+  eq('shipped: other names find their city',
+    ['Bombay', 'Kiev', 'Washington DC', 'Washington, DC', 'Cologne', 'Saigon', 'Bangalore', 'Peking', 'München', 'NYC'].map(first),
+    ['Mumbai, Maharashtra, India', 'Kyiv, Kyiv City, Ukraine', 'Washington, District of Columbia, United States', 'Washington, District of Columbia, United States',
+      'Köln, North Rhine-Westphalia, Germany', 'Ho Chi Minh City, Ho Chi Minh City (HCMC), Vietnam', 'Bengaluru, Karnataka, India', 'Beijing, China',
+      'Munich, Bavaria, Germany', 'New York City, New York, United States']);
+  eq('shipped: a town really called that keeps the top (GeoNames gives Chattogram "Islamabad")',
+    ['Islamabad', 'Zaragoza', 'Salem', 'Cancún', 'Calcutta', 'Canberra'].map((q) => L.short(first(q))), ['Islamabad', 'Zaragoza', 'Salem', 'Cancún', 'Calcutta', 'Canberra']);
+  eq('shipped: Kolkata is offered for "Calcutta"', L.matchPlaces(doc.places, 'Calcutta').map(L.placeLabel).includes('Kolkata, West Bengal, India'), true);
+  const seed = JSON.parse(readFileSync(join(here, 'data', 'seed.json'), 'utf8'));
+  eq('seed carries no other names (the first screen waits on it)', seed.places.every((p) => p.length <= 7), true);
+}
 eq('eight by default', L.matchPlaces(Array.from({ length: 12 }, (_, i) => [`Town${i}`, '', 'X', 'XX', 1, 0]), 'town').length, 8);
 // A link's ?t= label that is not the exact label still finds its town (2026-11-14: such
 // towns were dropped without a word). Mexico City's label omits its same-named region.

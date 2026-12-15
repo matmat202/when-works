@@ -416,7 +416,7 @@ export function addDays(ymd, n) {
 // ---- places: [name, admin1, country, cc, pop, tzIndex], most populous first ------------
 // Matching copied from projects/how-far/site/far-logic.js, which reads the same GeoNames file.
 
-export const P = { NAME: 0, A1: 1, CN: 2, CC: 3, POP: 4, TZ: 5, NEAR: 6 };
+export const P = { NAME: 0, A1: 1, CN: 2, CC: 3, POP: 4, TZ: 5, NEAR: 6, AKA: 7 };
 
 const LETTERS = { 'ø': 'o', 'æ': 'ae', 'œ': 'oe', 'ß': 'ss', 'ł': 'l', 'đ': 'd', 'ð': 'd', 'þ': 'th', 'ı': 'i', 'ħ': 'h' };
 // Memoised on the coerced string: matchPlaces and placeByLabel fold every name in the
@@ -446,18 +446,43 @@ export function placeLabel(p) {
 }
 export const short = (label) => String(label).split(',')[0];
 
+// A big city's other names (build.py's aliases(): "Bombay", "Washington DC", "Cologne",
+// "Saigon"), "|"-joined in row[7]; [] for a row without.
+export const akas = (p) => (p[P.AKA] ? p[P.AKA].split('|') : []);
+// The other name a search matched p by, or null when its own name matched (or nothing did).
+export function akaHit(p, q) {
+  const head = fold(String(q).split(',')[0]), as = akas(p);
+  if (!head) return null;
+  // The whole query first, as matchPlaces does: "Washington, DC" matched by name would fail its region.
+  const whole = String(q).includes(',') && as.find((a) => fold(a) === fold(q));
+  if (whole) return whole;
+  if (fold(p[P.NAME]).startsWith(head)) return null;
+  return as.find((a) => fold(a) === head) || as.find((a) => fold(a).startsWith(head)) || null;
+}
+
+// Towns whose own name matches always come first, whole names before prefixes; a city found by
+// another name comes after every one of them, whole before prefix. GeoNames' other names are
+// noisy ("Islamabad" for Chattogram, "Salem" for Jerusalem, "Can" for Guangzhou), so ranking them
+// by population beside real names would hide the town actually called that.
 export function matchPlaces(places, q, limit = 8) {
   const [head, ...rest] = String(q).split(',').map(fold);
   if (!head) return [];
-  const exact = [], prefix = [];
+  // "Washington, DC": the comma reads as town, region, and "DC" starts no region's name, but the
+  // whole query is one of Washington's other names; such a match skips the region test.
+  const whole = rest.length ? fold(q) : null;
+  const exact = [], prefix = [], akaExact = [], akaPrefix = [];
   for (const p of places) {
     const n = fold(p[P.NAME]);
-    if (!n.startsWith(head)) continue;
-    if (rest.some((r) => r && !(fold(p[P.A1]).startsWith(r) || fold(p[P.CN]).startsWith(r)))) continue;
-    (n === head ? exact : prefix).push(p);
+    const fs = p[P.AKA] ? akas(p).map(fold) : null;
+    const own = whole !== null && fs !== null && fs.includes(whole);
+    let into = own ? akaExact : n === head ? exact : n.startsWith(head) ? prefix : null;
+    if (!into && fs && akaExact.length < limit) into = fs.includes(head) ? akaExact : fs.some((f) => f.startsWith(head)) ? akaPrefix : null;
+    if (!into) continue;
+    if (!own && rest.some((r) => r && !(fold(p[P.A1]).startsWith(r) || fold(p[P.CN]).startsWith(r)))) continue;
+    into.push(p);
     if (exact.length >= limit) break;
   }
-  return exact.concat(prefix).slice(0, limit);
+  return exact.concat(prefix, akaExact, akaPrefix).slice(0, limit);
 }
 
 export function placeByLabel(places, label) {

@@ -275,7 +275,10 @@ function combo() {
   const drawOpts = () => {
     ul.replaceChildren();
     opts.forEach((p, i) => {
-      const li = el('li', { id: `${listId}${i}`, role: 'option', 'data-i': i, 'aria-selected': String(i === active) }, L.placeLabel(p));
+      // Found by another name ("bombay" -> Mumbai): say which, or the list looks wrong.
+      const aka = L.akaHit(p, box.value);
+      const li = el('li', { id: `${listId}${i}`, role: 'option', 'data-i': i, 'aria-selected': String(i === active) }, L.placeLabel(p),
+        ...(aka ? [el('small', { class: 'aka' }, ` · also ${aka}`)] : []));
       ul.append(li);
     });
     if (!opts.length) ul.append(el('li', { class: 'none' }, MORE || 'No town by that name. Try a bigger place nearby.'));
