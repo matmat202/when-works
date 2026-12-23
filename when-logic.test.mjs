@@ -791,6 +791,15 @@ eq('Shanghai works Saturday 10 Oct 2026', L.classify({ ymd: '2026-10-10', min: 6
   // Tokyo's Monday starts at 7 am Sunday in Palo Alto: with work ending at 7 am that hour is out, at 8 am it is in.
   const tp = L.grid([TYO, PA], '2026-12-14');
   eq('the edge of the working day: its end hour is not work', [L.weekendNotes([TYO, PA], tp, [0, 7 * 60]), L.weekendNotes([TYO, PA], tp, [0, 8 * 60])], [[], [{ k: 1, ymd: '2026-12-13' }]]);
+  // The other end of the same guard. Every window above starts at 0, where `c.min < 0` and
+  // `c.min <= 0` part only on a midnight cell that is never noted -- so `c.min < work[0]` ->
+  // `<=` survived this suite, and bin/mutate called it "same" until the equiv sweep reached
+  // weekendNotes at all (2026-12-16). A ONE-HOUR window holds exactly the cell at its start,
+  // so dropping that cell empties the note; 539 and 541 either side keep it honest.
+  const tp7 = L.grid([TYO, PA], '2026-12-07');
+  eq("the start of the working day: its first hour IS work",
+    [[539, 600], [540, 600], [541, 600]].map((w) => L.weekendNotes([TYO, PA], tp7, w)),
+    [[{ k: 1, ymd: '2026-12-06' }], [{ k: 1, ymd: '2026-12-06' }], []]);
   eq('a weekday, no notes', L.weekendNotes([LDN, NYC], L.grid([LDN, NYC], '2026-12-14')), []);
 }
 
