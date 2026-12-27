@@ -500,6 +500,15 @@ eq('Shanghai works Saturday 10 Oct 2026', L.classify({ ymd: '2026-10-10', min: 6
   // From 6 to midnight they share three hours: more than THIN, so no nudge.
   eq('longer day: three hours is not thin', wa(MLT, '2026-11-23', [360, 1440]), null);
   eq('longer day: thin is two hours', L.THIN, 2);
+  // The thin test reads the LONGEST stretch, and every case above shares its hours in ONE
+  // run -- so max and min over the runs coincide and the rank's Math.max is unobservable:
+  // a one-run fixture makes min/max vacuous. mutwatch 2026-12-09 pin, read 12-26: `Math.max
+  // -> Math.min` on the rank line was a survivor the sweep marked DIFFERS, i.e. proven to
+  // change behaviour with nothing catching it. London/Tokyo on a Wednesday shares two runs
+  // of very different length -- [[7,13],[22,22]], seven hours and one -- so the longest is
+  // 7 (> THIN: no nudge, null) while the shortest is 1 (<= THIN: the day would read as thin
+  // and a wider day would be offered). Asserting null here is what pins "longest".
+  eq('longer day: thin reads the LONGEST stretch, not the shortest', wa([LDN, TYO], '2026-11-18'), null);
   // From 6 to 11 they share two (6-7 am, 3-4 pm): thin, and midnight makes it three.
   eq('longer day: two hours is still thin', wa(MLT, '2026-11-23', [360, 1380])?.[0], [6, 24]);
   // From 8 to 10 Tokyo or London is always asleep. 7 to 10 leaves Tokyo's 10 pm asleep; 8 to 11
